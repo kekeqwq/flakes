@@ -884,10 +884,14 @@ class PanelGroup:
         touch_monitor = configured_touch_monitor(monitors)
         self.direct_touch = touch_monitor is not None
         if self.direct_touch:
+            self.touch_layout_pending = False
+            self.touch_painted = False
             panel = Panel(section, touch_monitor, self)
             self.panels = [panel]
-            panel.connect_after("size-allocate", self.touch_allocate)
-            GLib.idle_add(self.touch_allocate, panel, None)
+            panel.connect_after("size-allocate", self.queue_touch_layout)
+            panel.connect_after("map", self.queue_touch_layout)
+            self.queue_touch_layout(panel)
+            GLib.timeout_add(1500, self.touch_render_timeout)
         else:
             self.panels = [Panel(section, monitor, self) for monitor in monitors]
             GLib.timeout_add(350, self.fallback)
@@ -901,9 +905,44 @@ class PanelGroup:
               "placed": panel.placed} for panel in self.panels], flush=True)
         return True
 
-    def touch_allocate(self, panel, _allocation):
-        if self.active is None and panel.get_allocated_width() > 1 and panel.get_allocated_height() > 1:
-            self.activate(panel, panel.get_allocated_width() - MARGIN)
+    def queue_touch_layout(self, panel, *_):
+        # GtkFixed must get a fresh allocation after showing/moving the card.
+        # Do not mutate its child layout from inside the parent's allocation.
+        if self.active is None and not self.touch_layout_pending:
+            self.touch_layout_pending = True
+            GLib.idle_add(self.touch_layout, panel)
+
+    def touch_layout(self, panel):
+        self.touch_layout_pending = False
+        width, height = panel.get_allocated_width(), panel.get_allocated_height()
+        if self.active is None and panel.get_mapped() and (width, height) == panel.monitor_size:
+            self.activate(panel, width - MARGIN)
+            panel.fixed.queue_resize()
+            panel.card.queue_draw()
+        return False
+
+    def touch_card_painted(self, panel):
+        if self.active is panel and not self.touch_painted:
+            self.touch_painted = True
+            GLib.idle_add(self.focus_touch_card, panel)
+
+    def focus_touch_card(self, panel):
+        if HAVE_LAYER_SHELL and self.active is panel and panel.card.get_mapped():
+            GtkLayerShell.set_keyboard_mode(panel, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        return False
+
+    def touch_render_timeout(self):
+        if not self.touch_painted:
+            panel = self.panels[0]
+            print(
+                f"touch popup did not paint: expected={panel.monitor_size} "
+                f"allocated={(panel.get_allocated_width(), panel.get_allocated_height())} "
+                f"mapped={panel.get_mapped()} placed={panel.placed} "
+                f"card_mapped={panel.card.get_mapped()}",
+                file=sys.stderr,
+                flush=True,
+            )
+            self.close()
         return False
 
     def activate(self, panel, pointer_x):
@@ -912,7 +951,7 @@ class PanelGroup:
                 GLib.timeout_add(16, self.activate, panel, pointer_x)
                 return False
             self.active = panel
-            if HAVE_LAYER_SHELL:
+            if HAVE_LAYER_SHELL and not self.direct_touch:
                 GtkLayerShell.set_keyboard_mode(panel, GtkLayerShell.KeyboardMode.EXCLUSIVE)
             panel.place(pointer_x)
 
@@ -939,7 +978,8 @@ class Panel(Gtk.Window):
         # A non-resizable window can get stuck at GTK's initial 200x1 size.
         self.set_resizable(True)
         geometry = monitor.get_geometry()
-        self.set_default_size(geometry.width, geometry.height)
+        self.monitor_size = (geometry.width, geometry.height)
+        self.set_default_size(*self.monitor_size)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_keep_above(True)
@@ -1049,6 +1089,8 @@ class Panel(Gtk.Window):
         Gtk.render_frame(context, cr, 0, 0, allocation.width, allocation.height)
         for child in widget.get_children():
             widget.propagate_draw(child, cr)
+        if self.group.direct_touch:
+            self.group.touch_card_painted(self)
         return True
 
     def on_outside_press(self, *_):
