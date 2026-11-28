@@ -48,6 +48,8 @@ in
     power.orderFsgenResume = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
+    # Trial: release the idle protected playback graph before deep.
+    power.fullioDeepSuspendUser = "keke";
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
     bluetoothAddress = "02:11:5A:AD:00:01";
