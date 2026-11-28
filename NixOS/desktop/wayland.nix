@@ -72,10 +72,6 @@ let
       cp ${niriConfig mode} "$out"
     '';
   panel = pkgs.keke-waybar-panel;
-  panelPopup = section: {
-    on-click = "${panel}/bin/keke-waybar-panel ${section}";
-    on-touch-tap = "${panel}/bin/keke-waybar-panel ${section}";
-  };
   clockStatus = pkgs.writeShellScript "waybar-clock" ''
     exec ${pkgs.coreutils}/bin/date '+%I:%M %p' | ${pkgs.gnused}/bin/sed 's/^0//'
   '';
@@ -442,7 +438,9 @@ in
         "custom/control-center" = {
           format = "";
           tooltip-format = "Control Center";
-        } // panelPopup "control";
+          on-click = "${panel}/bin/keke-waybar-panel control";
+          on-touch-tap = "${panel}/bin/keke-waybar-panel control";
+        };
 
         "custom/clock" = {
           exec = "${clockStatus}";
@@ -462,9 +460,10 @@ in
             "󰃠"
           ];
           tooltip-format = "Brightness";
+          on-click = "${panel}/bin/keke-waybar-panel brightness";
           on-scroll-up = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set +5%";
           on-scroll-down = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set 5%-";
-        } // panelPopup "brightness";
+        };
 
         wireplumber = {
           format = "{icon}";
@@ -476,12 +475,14 @@ in
           ];
           tooltip-format = "{node_name}";
           scroll-step = 5;
-        } // panelPopup "audio";
+          on-click = "${panel}/bin/keke-waybar-panel audio";
+        };
 
         "custom/network" = {
           exec = "${networkStatus}";
           interval = 2;
-        } // panelPopup "network";
+          on-click = "${panel}/bin/keke-waybar-panel network";
+        };
 
         bluetooth = {
           format = "󰂯 0";
@@ -492,7 +493,8 @@ in
           format-connected = "󰂱 {num_connections}";
           tooltip-format-connected = "{device_enumerate}";
           tooltip-format-enumerate-connected = "{device_alias}";
-        } // panelPopup "bluetooth";
+          on-click = "${panel}/bin/keke-waybar-panel bluetooth";
+        };
 
         battery = {
           interval = 5;
