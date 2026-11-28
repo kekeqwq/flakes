@@ -48,9 +48,6 @@ in
     power.orderFsgenResume = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
-    # Deep-suspend comparator: empty all three CPU-cluster PSCI domain-idle-states
-    # to match the ooaklee OE baseline; system-level PSCI state is preserved.
-    power.disableClusterIdleStates = true;
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
     bluetoothAddress = "02:11:5A:AD:00:01";
