@@ -22,6 +22,7 @@ in
     ./sunshine-output.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
+    inputs.surface.nixosModules.denali-fsgen-order-experiment
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
   ];
@@ -43,6 +44,8 @@ in
     touchscreen.native.enable = true;
     # Isolated ICC sync_state trial; do not change touch or lid behavior.
     power.disableUnusedQce = true;
+    # Isolated follow-up for the evidenced VA/WSA system-resume ordering.
+    power.orderFsgenResume = true;
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
     bluetoothAddress = "02:11:5A:AD:00:01";
