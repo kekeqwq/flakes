@@ -5,6 +5,8 @@ let
   keeper = cfg.systemd.user.services.fullio-endpoint-keeper;
   holder = cfg.systemd.user.services.fullio-graph-holder;
   nativeTouch = cfg.surface.devices.denali.touchscreen.native.enable;
+  mainBar = cfg.home-manager.users.keke.programs.waybar.settings.mainBar;
+  touchPopups = [ "custom/control-center" "custom/network" "wireplumber" "backlight" "bluetooth" ];
   packages = cfg.environment.systemPackages ++ cfg.home-manager.users.keke.home.packages;
   names = map (p: p.pname or (p.name or "")) packages;
   excluded = [
@@ -37,7 +39,15 @@ assert cfg.hardware.deviceTree.name == "qcom/x1e80100-microsoft-denali-oled.dtb"
 assert cfg.my.desktop.niri.outputs == cfg.surface.devices.denali.niriOutputs;
 assert cfg.my.desktop.niri.extraConfig == "";
 assert cfg.my.desktop.battery.device == "BAT1";
-assert cfg.home-manager.users.keke.programs.waybar.settings.mainBar.battery.bat == "BAT1";
+assert mainBar.battery.bat == "BAT1";
+assert lib.all (
+  name:
+  let
+    module = mainBar.${name};
+  in
+  lib.hasPrefix "KEKE_PANEL_TOUCH_OUTPUT=${lib.escapeShellArg "eDP-1"} " module.on-touch-tap
+  && lib.hasSuffix module.on-click module.on-touch-tap
+) touchPopups;
 assert !(cfg.environment.sessionVariables ? FD_MESA_DEBUG);
 assert cfg.home-manager.users.keke.programs.ghostty.settings.background-opacity == [ 0.70 ];
 assert cfg.networking.hostName == "surface" && cfg.networking.networkmanager.enable;

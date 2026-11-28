@@ -72,6 +72,21 @@ let
       cp ${niriConfig mode} "$out"
     '';
   panel = pkgs.keke-waybar-panel;
+  panelPopup =
+    section:
+    let
+      command = "${panel}/bin/keke-waybar-panel ${section}";
+      output = config.my.desktop.niri.touchOutput;
+    in
+    { on-click = command; }
+    // lib.optionalAttrs (output != null || section == "control") {
+      on-touch-tap =
+        lib.optionalString (output != null) (
+          "KEKE_PANEL_TOUCH_OUTPUT=${lib.escapeShellArg output} "
+          + "KEKE_PANEL_NIRI=${pkgs.niri}/bin/niri "
+        )
+        + command;
+    };
   clockStatus = pkgs.writeShellScript "waybar-clock" ''
     exec ${pkgs.coreutils}/bin/date '+%I:%M %p' | ${pkgs.gnused}/bin/sed 's/^0//'
   '';
@@ -438,9 +453,7 @@ in
         "custom/control-center" = {
           format = "";
           tooltip-format = "Control Center";
-          on-click = "${panel}/bin/keke-waybar-panel control";
-          on-touch-tap = "${panel}/bin/keke-waybar-panel control";
-        };
+        } // panelPopup "control";
 
         "custom/clock" = {
           exec = "${clockStatus}";
@@ -460,10 +473,9 @@ in
             "󰃠"
           ];
           tooltip-format = "Brightness";
-          on-click = "${panel}/bin/keke-waybar-panel brightness";
           on-scroll-up = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set +5%";
           on-scroll-down = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set 5%-";
-        };
+        } // panelPopup "brightness";
 
         wireplumber = {
           format = "{icon}";
@@ -475,14 +487,12 @@ in
           ];
           tooltip-format = "{node_name}";
           scroll-step = 5;
-          on-click = "${panel}/bin/keke-waybar-panel audio";
-        };
+        } // panelPopup "audio";
 
         "custom/network" = {
           exec = "${networkStatus}";
           interval = 2;
-          on-click = "${panel}/bin/keke-waybar-panel network";
-        };
+        } // panelPopup "network";
 
         bluetooth = {
           format = "󰂯 0";
@@ -493,8 +503,7 @@ in
           format-connected = "󰂱 {num_connections}";
           tooltip-format-connected = "{device_enumerate}";
           tooltip-format-enumerate-connected = "{device_alias}";
-          on-click = "${panel}/bin/keke-waybar-panel bluetooth";
-        };
+        } // panelPopup "bluetooth";
 
         battery = {
           interval = 5;

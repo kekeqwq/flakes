@@ -11,3 +11,14 @@ def placement(width, height, card_width, card_height, pointer_x, section):
     x = min(max(MARGIN, round(center - card_width / 2)), right)
     y = min(TOP, bottom)
     return int(x), int(y)
+
+
+def monitor_index(outputs, connector, rectangles):
+    """Match Niri's named output to one GDK logical monitor rectangle."""
+    try:
+        logical = outputs[connector]["logical"]
+        target = tuple(logical[key] for key in ("x", "y", "width", "height"))
+    except (KeyError, TypeError):
+        return None
+    matches = [index for index, rect in enumerate(rectangles) if rect == target]
+    return matches[0] if len(matches) == 1 else None

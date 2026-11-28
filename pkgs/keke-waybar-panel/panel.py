@@ -858,14 +858,39 @@ class Control(Gtk.Box):
 # -------------------------------------------------------------------- window
 
 
+def configured_touch_monitor(monitors):
+    connector = os.environ.get("KEKE_PANEL_TOUCH_OUTPUT")
+    niri = os.environ.get("KEKE_PANEL_NIRI")
+    if not connector or not niri:
+        return None
+    if len(monitors) == 1:
+        return monitors[0]
+    from geometry import monitor_index
+
+    try:
+        outputs = json.loads(run(niri, "msg", "--json", "outputs", timeout=0.5))
+    except ValueError:
+        return None
+    rectangles = [(g.x, g.y, g.width, g.height) for g in (m.get_geometry() for m in monitors)]
+    index = monitor_index(outputs, connector, rectangles)
+    return monitors[index] if index is not None else None
+
+
 class PanelGroup:
     def __init__(self, section):
-        self.panels = []
         self.active = None
         display = Gdk.Display.get_default()
-        for index in range(display.get_n_monitors()):
-            self.panels.append(Panel(section, display.get_monitor(index), self))
-        GLib.timeout_add(350, self.fallback)
+        monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+        touch_monitor = configured_touch_monitor(monitors)
+        self.direct_touch = touch_monitor is not None
+        if self.direct_touch:
+            panel = Panel(section, touch_monitor, self)
+            self.panels = [panel]
+            panel.connect_after("size-allocate", self.touch_allocate)
+            GLib.idle_add(self.touch_allocate, panel, None)
+        else:
+            self.panels = [Panel(section, monitor, self) for monitor in monitors]
+            GLib.timeout_add(350, self.fallback)
         if os.environ.get("KEKE_PANEL_DEBUG"):
             GLib.timeout_add_seconds(2, self.debug_state)
 
@@ -875,6 +900,11 @@ class PanelGroup:
               "card-visible": panel.card.get_visible(),
               "placed": panel.placed} for panel in self.panels], flush=True)
         return True
+
+    def touch_allocate(self, panel, _allocation):
+        if self.active is None and panel.get_allocated_width() > 1 and panel.get_allocated_height() > 1:
+            self.activate(panel, panel.get_allocated_width() - MARGIN)
+        return False
 
     def activate(self, panel, pointer_x):
         if self.active is None:
@@ -964,7 +994,7 @@ class Panel(Gtk.Window):
         outside.set_visible_window(False)
         outside.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         outside.add(self.fixed)
-        outside.connect("button-press-event", lambda *_: (self.close(), True)[1])
+        outside.connect("button-press-event", self.on_outside_press)
         self.add(outside)
         if HAVE_LAYER_SHELL:
             GtkLayerShell.init_for_window(self)
@@ -1021,8 +1051,16 @@ class Panel(Gtk.Window):
             widget.propagate_draw(child, cr)
         return True
 
+    def on_outside_press(self, *_):
+        # During touch-triggered startup, the transparent input surface may
+        # already exist before the card has a usable configure/allocation.
+        if self.placed or not self.group.direct_touch:
+            self.close()
+        return True
+
     def on_pointer(self, _widget, event):
-        self.group.activate(self, event.x)
+        if not self.group.direct_touch:
+            self.group.activate(self, event.x)
         return False
 
     def queue_reflow(self):
