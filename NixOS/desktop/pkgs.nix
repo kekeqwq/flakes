@@ -19,7 +19,11 @@ in
     with pkgs;
     [
       localsend
-      prismlauncher
+      (prismlauncher.override {
+        # Minecraft 26.3 loads system FreeType via LWJGL on Linux.
+        # Keep the extra library in Prism's runtime, not the session environment.
+        additionalLibs = [ freetype ];
+      })
       telegram-desktop
       (google-chrome.override {
         commandLineArgs = "--password-store=basic";
