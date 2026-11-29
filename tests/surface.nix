@@ -56,6 +56,8 @@ assert cfg.system.stateVersion == "27.05";
 assert cfg.surface.devices.denali.keyboard.hhkb.enable;
 assert cfg.fileSystems."/boot".device == "/dev/disk/by-partlabel/surface-efi";
 assert cfg.fileSystems."/boot".fsType == "vfat";
+assert cfg.fileSystems."/".device == "/dev/mapper/cryptroot";
+assert builtins.elem "x-systemd.device-timeout=0" cfg.fileSystems."/".options;
 assert lib.all
   (
     path:

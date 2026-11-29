@@ -119,7 +119,11 @@ in
       fsType = "vfat";
       options = [ "umask=0077" ];
     };
-    "/" = btrfsSubvolume "@root";
+    "/" = (btrfsSubvolume "@root") // {
+      # Wait for the decrypted mapper indefinitely: a late touch or an
+      # unattended recovery prompt must not time out the root mount job.
+      options = (btrfsSubvolume "@root").options ++ [ "x-systemd.device-timeout=0" ];
+    };
     "/nix" = (btrfsSubvolume "@nix") // {
       neededForBoot = true;
     };
