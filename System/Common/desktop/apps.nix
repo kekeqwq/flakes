@@ -17,6 +17,7 @@
     with pkgs;
     [
       mpv
+      pikpaktui
       scrcpy
     ]
     ++ lib.optionals (builtins.elem stdenv.hostPlatform.system [
