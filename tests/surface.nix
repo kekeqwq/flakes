@@ -28,6 +28,9 @@ assert
   == nativeTouch;
 assert cfg.surface.devices.denali.power.useMainlineDaily;
 assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-Surface";
+assert lib.any (p: p.pname or "" == "zfs") cfg.boot.extraModulePackages;
+assert !(cfg.boot.supportedFilesystems.zfs or false);
+assert cfg.fileSystems."/".fsType == "btrfs";
 assert builtins.elem "default.target" holder.wantedBy;
 assert builtins.elem "default.target" keeper.wantedBy;
 assert lib.hasSuffix " 0" keeper.serviceConfig.ExecStart;

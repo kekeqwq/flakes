@@ -23,6 +23,8 @@ in
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
     inputs.surface.nixosModules.denali-fsgen-order-experiment
+    # Manual ZFS on the mainline module ABI; root remains LUKS2/Btrfs.
+    inputs.surface.nixosModules.denali-zfs-mainline
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
   ];
