@@ -24,6 +24,10 @@
     IdleAction = "ignore";
   };
 
+  # If UPower is enabled, keep critical-battery protection without letting
+  # its default HybridSleep policy initiate automatic suspend.
+  services.upower.criticalPowerAction = lib.mkDefault "PowerOff";
+
   # Linux-specific, non-graphical account defaults. Shell/editor/Git/Pi and
   # other portable terminal tools come from System/Common above.
   myuser.users = {

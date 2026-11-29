@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   # Avoid memory/thread exhaustion when building the desktop stack on the Deck.
@@ -33,6 +33,10 @@
   # Jovian owns the login/session launcher on this hardware.
   services.greetd.enable = false;
   jovian.devices.steamdeck.enable = true;
+  # Jovian gives this button to Gamescope's daemon by default. Use the shared
+  # logind path in both desktop and game mode instead of two handlers.
+  services.logind.settings.Login.HandlePowerKey = lib.mkForce "suspend";
+  systemd.user.services.steamos-powerbuttond.enable = false;
   boot.zfs.devNodes = "/dev/disk/by-id/nvme-WD_PC_SN740_SDDPTQD-1T00_230255456613-part2";
   ## If only one sensitive zvol is encrypted, then this option prevents automatic decryption on boot.
   boot.zfs.requestEncryptionCredentials = false;

@@ -208,6 +208,8 @@ assert lib.all (
     c off deck.config
   ]
 ) (builtins.attrNames manualSuspend);
+assert !deck.config.systemd.user.services.steamos-powerbuttond.enable;
+assert c.services.upower.criticalPowerAction == "PowerOff";
 assert lib.hasSuffix "/bin/screen-lock" c.home-manager.users.keke.services.swayidle.events.lock;
 assert (builtins.head c.home-manager.users.keke.services.swayidle.timeouts).timeout == 300;
 assert c.home-manager.users.keke.programs.swaylock.package == enabled.pkgs.swaylock-security-key;
