@@ -28,11 +28,14 @@ in
       requires = [ mapperUnit ];
       after = [ mapperUnit ];
     };
-    contents."/etc/systemd/system/${mapperUnit}.d/10-wait-for-cryptroot.conf".text = ''
-      [Unit]
-      JobTimeoutSec=infinity
-      JobRunningTimeoutSec=infinity
-    '';
+    units.${mapperUnit} = {
+      overrideStrategy = "asDropin";
+      text = ''
+        [Unit]
+        JobTimeoutSec=infinity
+        JobRunningTimeoutSec=infinity
+      '';
+    };
   };
 
   fileSystems = {

@@ -41,8 +41,9 @@ assert cfg.boot.zfs.extraPools == [ ];
 assert builtins.elem "zfs" cfg.boot.initrd.kernelModules;
 assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.requires;
 assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.after;
+assert cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".overrideStrategy == "asDropin";
 assert lib.hasInfix "JobTimeoutSec=infinity"
-  cfg.boot.initrd.systemd.contents."/etc/systemd/system/dev-mapper-cryptroot.device.d/10-wait-for-cryptroot.conf".text;
+  cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".text;
 assert builtins.elem "default.target" holder.wantedBy;
 assert builtins.elem "default.target" keeper.wantedBy;
 assert lib.hasSuffix " 0" keeper.serviceConfig.ExecStart;
