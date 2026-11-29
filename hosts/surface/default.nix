@@ -14,7 +14,6 @@ in
     ./storage.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
-    inputs.surface.nixosModules.denali-fsgen-order-experiment
     inputs.surface.nixosModules.denali-zfs-mainline
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
@@ -37,10 +36,6 @@ in
     touchscreen.native.enable = true;
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
-    # Isolated follow-up for the evidenced VA/WSA system-resume ordering.
-    power.orderFsgenResume = true;
-    # Select the mainline kernel together with its matching touch module and OLED DTB.
-    power.useMainlineDaily = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
     # Release the idle protected playback graph before normal suspend.
@@ -86,7 +81,7 @@ in
   ];
   # Keep the defaults set by luksroot.nix: its lvm2 package supplies the
   # device-mapper udev rules and dmsetup for the encrypted root.
-  # The hardware flake owns the single validated internal-boot payload.
+  # The hardware flake owns the mainline kernel and the protected FullIO/VA-before-WSA patch stack.
   boot.kernelPackages = lib.mkOverride 30 dailyBoot.kernelPackages;
   # The explicit native-touch module may replace only this DTB, not the kernel.
   hardware.deviceTree.package = lib.mkOverride 60 dailyBoot.dtbs;

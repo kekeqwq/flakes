@@ -32,7 +32,10 @@ assert (cfg.systemd.services ? denali-iptsd) == !nativeTouch;
 assert
   (lib.any (p: lib.hasPrefix "mshw0485_touch-candidate-" p.name) cfg.boot.extraModulePackages)
   == nativeTouch;
-assert cfg.surface.devices.denali.power.useMainlineDaily;
+assert cfg.boot.kernelPackages.kernel.pname == "surface-mainline";
+assert lib.any (
+  patch: patch.name == "denali-lpass-fsgen-pm-order"
+) cfg.boot.kernelPackages.kernel.kernelPatches;
 assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-Surface";
 assert cfg.boot.initrd.supportedFilesystems.zfs;
 assert cfg.boot.supportedFilesystems.zfs;
