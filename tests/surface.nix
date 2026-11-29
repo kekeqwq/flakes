@@ -26,7 +26,8 @@ assert (cfg.systemd.services ? denali-iptsd) == !nativeTouch;
 assert
   (lib.any (p: lib.hasPrefix "mshw0485_touch-candidate-" p.name) cfg.boot.extraModulePackages)
   == nativeTouch;
-assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-surface-next-20261124";
+assert cfg.surface.devices.denali.power.useMainlineDaily;
+assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-Surface";
 assert builtins.elem "default.target" holder.wantedBy;
 assert builtins.elem "default.target" keeper.wantedBy;
 assert lib.hasSuffix " 0" keeper.serviceConfig.ExecStart;

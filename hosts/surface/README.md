@@ -31,7 +31,7 @@
 
 日用挂起仅用 `deep`（systemd `MemorySleepMode=deep`、`SuspendState=mem`），不回退到 `s2idle`，不启用磁盘、混合或延时磁盘休眠。短按电源键和合盖均走共享 logind 策略；空闲只锁屏。FullIO 仍会先关闭空闲保护播放图再进入挂起；有活动客户端或 PCM 未能关闭时拒绝本轮，不强制关流或绕过保护。
 
-正式启动直接使用硬件仓库 `denaliDailyBoot` 的 FullIO 内核与 OLED DTB；其独立工具链锁用于复现已验证的启动产物，不再引用历史主机 flake。Denali 的 `boot.earlyDisplay` 在 initrd 启用 OLED 所需的显示时钟和桥接驱动，且让 QRTR 先于 PMIC GLINK 加载。使用共享桌面层的 Plymouth/FIDO2 路径，不需要 `earlycon`、`keep_bootcon` 或向 ESP 写诊断日志。
+日用内核由硬件仓库提供，独立工具链锁用来复现启动产物。本分支用 `surface.devices.denali.power.useMainlineDaily` 选择 `7.4.0-rc4-Surface` 及匹配的 FullIO、OLED DTB 和触摸模块。Next24 保留在硬件仓库，并通过已知可用的上一代和独立恢复介质回退；不在切换时更改磁盘布局或 `stateVersion`。Denali 的 `boot.earlyDisplay` 在 initrd 启用 OLED 所需的显示时钟和桥接驱动，且让 QRTR 先于 PMIC GLINK 加载。使用共享桌面层的 Plymouth/FIDO2 路径，不需要 `earlycon`、`keep_bootcon` 或向 ESP 写诊断日志。
 
 在逐代修正后的内置盘 Gen 13 上，已实测 YubiKey 触摸后进入桌面，并确认 `cryptroot`、三子卷及 OLED 120 Hz。Gen 12 先独立证实了未解锁时 `msmdrmfb` 接管控制台。后续日用配置包括启动亮度 100%（桌面仍恢复上次亮度）、共享 Plymouth 10 秒等 Key 倒计时，以及三个独立的壁纸模式。Surface 的 EFI stub 会从 ESP 加载当前选定的启动壁纸；锁屏幻灯片不改启动或桌面壁纸。
 
