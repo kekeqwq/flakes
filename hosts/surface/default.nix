@@ -40,12 +40,14 @@ in
       earlyBrightnessPercent = 100;
     };
     keyboard.hhkb.enable = true;
-    # Native finger touch, accepted on the Next24 transport and response timing.
+    # Keep the native touch stack on whichever daily kernel is selected.
     touchscreen.native.enable = true;
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
     # Isolated follow-up for the evidenced VA/WSA system-resume ordering.
     power.orderFsgenResume = true;
+    # Select the mainline kernel together with its matching touch module and OLED DTB.
+    power.useMainlineDaily = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
     # Release the idle protected playback graph before normal suspend.
