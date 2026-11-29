@@ -6,19 +6,19 @@
 
 ## 磁盘与密钥
 
-| GPT 分区 | 用途 |
-| --- | --- |
-| `surface-efi` | 889 MiB FAT32 明文 ESP，挂载 `/boot`，存放正常生成的私有固件 UKI |
-| `surface-cryptroot` | LUKS2 AES-XTS → `/dev/mapper/cryptroot` → `surfacepool` |
+| GPT 分区            | 用途                                                             |
+| ------------------- | ---------------------------------------------------------------- |
+| `surface-efi`       | 889 MiB FAT32 明文 ESP，挂载 `/boot`，存放正常生成的私有固件 UKI |
+| `surface-cryptroot` | LUKS2 AES-XTS → `/dev/mapper/cryptroot` → `surfacepool`          |
 
 没有 LVM、swap 或磁盘休眠。保留 Plymouth、FIDO2 一次触摸（无 PIN）与独立恢复口令；PAM key 不代替磁盘登记。没有 Key 时保留 10 秒设备枚举窗口，之后可输恢复口令；ZFS 导入在 mapper 出现前不开始，也不会因这段等待而提前耗尽导入重试。LUKS initrd 仍保留 NixOS 用于安装 device-mapper 规则的工具。Key 优先插已实测可预插解锁的下口 `a600000.usb`。
 
-| ZFS dataset | 属性 | 由谁挂载 |
-| --- | --- | --- |
-| `surfacepool` | `mountpoint=none,canmount=off,compression=zstd-9,atime=off` | 不挂载 |
-| `surfacepool/root` | `mountpoint=/,canmount=noauto` | initrd |
-| `surfacepool/nix` | `mountpoint=/nix,canmount=noauto` | initrd |
-| `surfacepool/home` | `mountpoint=/home,canmount=on` | ZFS 原生批量挂载 |
+| ZFS dataset        | 属性                                                        | 由谁挂载         |
+| ------------------ | ----------------------------------------------------------- | ---------------- |
+| `surfacepool`      | `mountpoint=none,canmount=off,compression=zstd-9,atime=off` | 不挂载           |
+| `surfacepool/root` | `mountpoint=/,canmount=noauto`                              | initrd           |
+| `surfacepool/nix`  | `mountpoint=/nix,canmount=noauto`                           | initrd           |
+| `surfacepool/home` | `mountpoint=/home,canmount=on`                              | ZFS 原生批量挂载 |
 
 Dataset 使用原生路径，不使用 `mountpoint=legacy`。只有 `/` 和 `/nix` 在 NixOS 声明为 early mount，使用 `zfsutil`；`/home` 没有 fstab 条目。压缩继承自池的根 dataset，不是挂载选项；`zstd-9` 只作用于新写入。池内各 dataset 共享空间。以后按需建立私密 dataset，指定 `encryption=on,keyformat=passphrase,keylocation=prompt,canmount=noauto`；不开机加载密钥，不预留固定容量。外层解锁不打开私密 dataset。
 

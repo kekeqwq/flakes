@@ -6,7 +6,13 @@ let
   holder = cfg.systemd.user.services.fullio-graph-holder;
   nativeTouch = cfg.surface.devices.denali.touchscreen.native.enable;
   mainBar = cfg.home-manager.users.keke.programs.waybar.settings.mainBar;
-  touchPopups = [ "custom/control-center" "custom/network" "wireplumber" "backlight" "bluetooth" ];
+  touchPopups = [
+    "custom/control-center"
+    "custom/network"
+    "wireplumber"
+    "backlight"
+    "bluetooth"
+  ];
   packages = cfg.environment.systemPackages ++ cfg.home-manager.users.keke.home.packages;
   names = map (p: p.pname or (p.name or "")) packages;
   excluded = [
@@ -32,15 +38,18 @@ assert cfg.boot.initrd.supportedFilesystems.zfs;
 assert cfg.boot.supportedFilesystems.zfs;
 assert cfg.boot.zfs.package.drvPath == cfg.boot.zfs.modulePackage.drvPath;
 assert lib.versionAtLeast cfg.boot.zfs.package.version "2.4.99";
-assert lib.count (p: p.drvPath == cfg.boot.zfs.modulePackage.drvPath) cfg.boot.extraModulePackages == 1;
+assert
+  lib.count (p: p.drvPath == cfg.boot.zfs.modulePackage.drvPath) cfg.boot.extraModulePackages == 1;
 assert cfg.networking.hostId == "594eff80";
 assert cfg.boot.zfs.devNodes == "/dev/mapper/cryptroot";
 assert !cfg.boot.zfs.forceImportRoot && !cfg.boot.zfs.forceImportAll;
 assert cfg.boot.zfs.requestEncryptionCredentials == false;
 assert cfg.boot.zfs.extraPools == [ ];
 assert builtins.elem "zfs" cfg.boot.initrd.kernelModules;
-assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.requires;
-assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.after;
+assert builtins.elem "dev-mapper-cryptroot.device"
+  cfg.boot.initrd.systemd.services.zfs-import-surfacepool.requires;
+assert builtins.elem "dev-mapper-cryptroot.device"
+  cfg.boot.initrd.systemd.services.zfs-import-surfacepool.after;
 assert cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".overrideStrategy == "asDropin";
 assert lib.hasInfix "JobTimeoutSec=infinity"
   cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".text;
@@ -74,24 +83,34 @@ assert cfg.fileSystems."/boot".device == "/dev/disk/by-partlabel/surface-efi";
 assert cfg.fileSystems."/boot".fsType == "vfat";
 assert cfg.fileSystems."/".device == "surfacepool/root";
 assert cfg.fileSystems."/nix".device == "surfacepool/nix";
-assert lib.all (path: cfg.fileSystems.${path}.fsType == "zfs"
-  && cfg.fileSystems.${path}.neededForBoot
-  && builtins.elem "zfsutil" cfg.fileSystems.${path}.options) [ "/" "/nix" ];
+assert lib.all
+  (
+    path:
+    cfg.fileSystems.${path}.fsType == "zfs"
+    && cfg.fileSystems.${path}.neededForBoot
+    && builtins.elem "zfsutil" cfg.fileSystems.${path}.options
+  )
+  [
+    "/"
+    "/nix"
+  ];
 assert !(cfg.fileSystems ? "/home");
 assert builtins.elem "local-fs.target" cfg.systemd.services.zfs-mount.requiredBy;
 assert cfg.swapDevices == [ ];
 assert builtins.elem "nohibernate" cfg.boot.kernelParams;
 assert builtins.elem "mem_sleep_default=deep" cfg.boot.kernelParams;
-assert cfg.systemd.sleep.settings.Sleep == {
-  AllowSuspend = true;
-  MemorySleepMode = "deep";
-  SuspendState = "mem";
-  AllowHibernation = false;
-  AllowHybridSleep = false;
-  AllowSuspendThenHibernate = false;
-};
+assert
+  cfg.systemd.sleep.settings.Sleep == {
+    AllowSuspend = true;
+    MemorySleepMode = "deep";
+    SuspendState = "mem";
+    AllowHibernation = false;
+    AllowHybridSleep = false;
+    AllowSuspendThenHibernate = false;
+  };
 assert cfg.surface.devices.denali.power.fullioDeepSuspendUser == "keke";
-assert lib.hasInfix "denali-fullio-suspend.py" cfg.systemd.services.systemd-suspend.serviceConfig.ExecStartPre;
+assert lib.hasInfix "denali-fullio-suspend.py"
+  cfg.systemd.services.systemd-suspend.serviceConfig.ExecStartPre;
 assert cfg.my.luks.enable && cfg.boot.initrd.systemd.fido2.enable;
 # No LVM volumes are used, but initrd LVM tooling installs the dm udev rules.
 assert cfg.boot.initrd.services.lvm.enable;

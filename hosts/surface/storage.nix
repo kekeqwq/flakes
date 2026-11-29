@@ -14,7 +14,10 @@ let
 in
 {
   networking.hostId = "594eff80";
-  boot.supportedFilesystems = lib.mkForce [ "zfs" "vfat" ];
+  boot.supportedFilesystems = lib.mkForce [
+    "zfs"
+    "vfat"
+  ];
   boot.zfs = {
     devNodes = mapper;
     forceImportRoot = false;

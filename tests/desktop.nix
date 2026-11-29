@@ -205,7 +205,9 @@ assert !(lib.hasInfix "XF86PowerOff" niriConfig);
 assert lib.all (
   key:
   lib.all (cfg: cfg.services.logind.settings.Login.${key} == manualSuspend.${key}) [
-    c off deck.config
+    c
+    off
+    deck.config
   ]
 ) (builtins.attrNames manualSuspend);
 assert !deck.config.systemd.user.services.steamos-powerbuttond.enable;

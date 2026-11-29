@@ -78,12 +78,13 @@ let
       command = "${panel}/bin/keke-waybar-panel ${section}";
       output = config.my.desktop.niri.touchOutput;
     in
-    { on-click = command; }
+    {
+      on-click = command;
+    }
     // lib.optionalAttrs (output != null || section == "control") {
       on-touch-tap =
         lib.optionalString (output != null) (
-          "KEKE_PANEL_TOUCH_OUTPUT=${lib.escapeShellArg output} "
-          + "KEKE_PANEL_NIRI=${pkgs.niri}/bin/niri "
+          "KEKE_PANEL_TOUCH_OUTPUT=${lib.escapeShellArg output} " + "KEKE_PANEL_NIRI=${pkgs.niri}/bin/niri "
         )
         + command;
     };
@@ -453,7 +454,8 @@ in
         "custom/control-center" = {
           format = "";
           tooltip-format = "Control Center";
-        } // panelPopup "control";
+        }
+        // panelPopup "control";
 
         "custom/clock" = {
           exec = "${clockStatus}";
@@ -475,7 +477,8 @@ in
           tooltip-format = "Brightness";
           on-scroll-up = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set +5%";
           on-scroll-down = "${pkgs.brightnessctl}/bin/brightnessctl -c backlight set 5%-";
-        } // panelPopup "brightness";
+        }
+        // panelPopup "brightness";
 
         wireplumber = {
           format = "{icon}";
@@ -487,12 +490,14 @@ in
           ];
           tooltip-format = "{node_name}";
           scroll-step = 5;
-        } // panelPopup "audio";
+        }
+        // panelPopup "audio";
 
         "custom/network" = {
           exec = "${networkStatus}";
           interval = 2;
-        } // panelPopup "network";
+        }
+        // panelPopup "network";
 
         bluetooth = {
           format = "󰂯 0";
@@ -503,7 +508,8 @@ in
           format-connected = "󰂱 {num_connections}";
           tooltip-format-connected = "{device_enumerate}";
           tooltip-format-enumerate-connected = "{device_alias}";
-        } // panelPopup "bluetooth";
+        }
+        // panelPopup "bluetooth";
 
         battery = {
           interval = 5;
