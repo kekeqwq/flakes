@@ -42,13 +42,13 @@ in
     keyboard.hhkb.enable = true;
     # Native finger touch, accepted on the Next24 transport and response timing.
     touchscreen.native.enable = true;
-    # Isolated ICC sync_state trial; do not change touch or lid behavior.
+    # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
     # Isolated follow-up for the evidenced VA/WSA system-resume ordering.
     power.orderFsgenResume = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
-    # Trial: release the idle protected playback graph before deep.
+    # Release the idle protected playback graph before normal suspend.
     power.fullioDeepSuspendUser = "keke";
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
@@ -98,8 +98,17 @@ in
   boot.kernelPackages = lib.mkOverride 30 dailyBoot.kernelPackages;
   # The explicit native-touch module may replace only this DTB, not the kernel.
   hardware.deviceTree.package = lib.mkOverride 60 dailyBoot.dtbs;
-  # Use the shared desktop Plymouth/FIDO2 path.
-  boot.kernelParams = [ "nohibernate" ];
+  # The kernel default also applies before systemd runs; an unsupported
+  # deep mode must not silently fall back to s2idle in systemd-sleep.
+  boot.kernelParams = [ "nohibernate" "mem_sleep_default=deep" ];
+  systemd.sleep.settings.Sleep = {
+    AllowSuspend = true;
+    MemorySleepMode = "deep";
+    SuspendState = "mem";
+    AllowHibernation = false;
+    AllowHybridSleep = false;
+    AllowSuspendThenHibernate = false;
+  };
   boot.loader.timeout = 5;
   boot.loader.systemd-boot.configurationLimit = 8;
   fileSystems = {

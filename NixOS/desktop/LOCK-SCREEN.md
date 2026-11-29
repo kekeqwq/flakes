@@ -32,12 +32,13 @@ clock is centered on each output, with a vector lock and battery/power
 status below the date. The idle ring is transparent. Type the user's password, then Enter;
 Ctrl+U clears the input. Alternatively, touch the blinking authorized Key.
 Clicking does not unlock. **Mod+L** (Alt+L on a regular keyboard) locks
-immediately; **Win+L (`Super+L`)** remains an alias. **Pressing the power button in Niri** uses the same lock
-command instead of Niri's built-in suspend action. **Closing the lid** sends a
-logind session lock event, including on external power or with an external
-monitor. Neither event requests suspend. Logind ignores power-button long
-presses; this does not override a firmware-enforced hard power-off. This
-policy does not change Gamescope's own controls or disable manual suspend.
+immediately; **Win+L (`Super+L`)** remains an alias. In NixOS, logind owns
+**short power-button presses** and **lid close**, including on AC or docked;
+both request suspend. Niri's power-key handling is disabled to avoid a second
+handler. Swayidle locks before suspend and after five minutes of inactivity;
+it does not request idle suspend. Logind ignores long presses and the separate
+sleep/hibernate keys; this does not prevent a firmware-enforced hard power-off
+or override a session holding a low-level logind inhibitor.
 
 The Control Center offers Default, Random (`~/Downloads/Wallpapers`), and
 SFW Random (`~/Downloads/SFWWallpapers`). Random selection and deletion

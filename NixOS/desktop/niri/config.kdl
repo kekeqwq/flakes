@@ -1,7 +1,7 @@
 input {
     // HOST_TOUCH_OUTPUT
     mod-key "Alt"
-    // Disable Niri's built-in suspend binding; use the lock binding below.
+    // logind exclusively owns the physical power key.
     disable-power-key-handling
 
     touchpad {
@@ -107,9 +107,6 @@ binds {
         spawn "screen-lock"
     }
     Super+L hotkey-overlay-title=null {
-        spawn "screen-lock"
-    }
-    XF86PowerOff repeat=false allow-inhibiting=false hotkey-overlay-title="Lock screen" {
         spawn "screen-lock"
     }
     Print hotkey-overlay-title="Copy screenshot region" {

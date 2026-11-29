@@ -9,6 +9,21 @@
     ./security-keys.nix
   ];
 
+  # Only the physical short power press and lid close initiate sleep through
+  # logind. Desktop idle policy may lock the session, but never suspends it.
+  services.logind.settings.Login = {
+    HandlePowerKey = "suspend";
+    HandlePowerKeyLongPress = "ignore";
+    HandleLidSwitch = "suspend";
+    HandleLidSwitchExternalPower = "suspend";
+    HandleLidSwitchDocked = "suspend";
+    HandleSuspendKey = "ignore";
+    HandleSuspendKeyLongPress = "ignore";
+    HandleHibernateKey = "ignore";
+    HandleHibernateKeyLongPress = "ignore";
+    IdleAction = "ignore";
+  };
+
   # Linux-specific, non-graphical account defaults. Shell/editor/Git/Pi and
   # other portable terminal tools come from System/Common above.
   myuser.users = {

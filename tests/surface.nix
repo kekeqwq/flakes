@@ -73,6 +73,17 @@ assert lib.all
 assert cfg.fileSystems."/nix".neededForBoot;
 assert cfg.swapDevices == [ ];
 assert builtins.elem "nohibernate" cfg.boot.kernelParams;
+assert builtins.elem "mem_sleep_default=deep" cfg.boot.kernelParams;
+assert cfg.systemd.sleep.settings.Sleep == {
+  AllowSuspend = true;
+  MemorySleepMode = "deep";
+  SuspendState = "mem";
+  AllowHibernation = false;
+  AllowHybridSleep = false;
+  AllowSuspendThenHibernate = false;
+};
+assert cfg.surface.devices.denali.power.fullioDeepSuspendUser == "keke";
+assert lib.hasInfix "denali-fullio-suspend.py" cfg.systemd.services.systemd-suspend.serviceConfig.ExecStartPre;
 assert cfg.my.luks.enable && cfg.boot.initrd.systemd.fido2.enable;
 # No LVM volumes are used, but initrd LVM tooling installs the dm udev rules.
 assert cfg.boot.initrd.services.lvm.enable;
