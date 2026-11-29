@@ -28,9 +28,21 @@ assert
   == nativeTouch;
 assert cfg.surface.devices.denali.power.useMainlineDaily;
 assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-Surface";
-assert lib.any (p: p.pname or "" == "zfs") cfg.boot.extraModulePackages;
-assert !(cfg.boot.supportedFilesystems.zfs or false);
-assert cfg.fileSystems."/".fsType == "btrfs";
+assert cfg.boot.initrd.supportedFilesystems.zfs;
+assert cfg.boot.supportedFilesystems.zfs;
+assert cfg.boot.zfs.package.drvPath == cfg.boot.zfs.modulePackage.drvPath;
+assert lib.versionAtLeast cfg.boot.zfs.package.version "2.4.99";
+assert lib.count (p: p.drvPath == cfg.boot.zfs.modulePackage.drvPath) cfg.boot.extraModulePackages == 1;
+assert cfg.networking.hostId == "594eff80";
+assert cfg.boot.zfs.devNodes == "/dev/mapper/cryptroot";
+assert !cfg.boot.zfs.forceImportRoot && !cfg.boot.zfs.forceImportAll;
+assert cfg.boot.zfs.requestEncryptionCredentials == false;
+assert cfg.boot.zfs.extraPools == [ ];
+assert builtins.elem "zfs" cfg.boot.initrd.kernelModules;
+assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.requires;
+assert builtins.elem "dev-mapper-cryptroot.device" cfg.boot.initrd.systemd.services.zfs-import-surfacepool.after;
+assert lib.hasInfix "JobTimeoutSec=infinity"
+  cfg.boot.initrd.systemd.contents."/etc/systemd/system/dev-mapper-cryptroot.device.d/10-wait-for-cryptroot.conf".text;
 assert builtins.elem "default.target" holder.wantedBy;
 assert builtins.elem "default.target" keeper.wantedBy;
 assert lib.hasSuffix " 0" keeper.serviceConfig.ExecStart;
@@ -59,24 +71,13 @@ assert cfg.system.stateVersion == "27.05";
 assert cfg.surface.devices.denali.keyboard.hhkb.enable;
 assert cfg.fileSystems."/boot".device == "/dev/disk/by-partlabel/surface-efi";
 assert cfg.fileSystems."/boot".fsType == "vfat";
-assert cfg.fileSystems."/".device == "/dev/mapper/cryptroot";
-assert builtins.elem "x-systemd.device-timeout=0" cfg.fileSystems."/".options;
-assert lib.all
-  (
-    path:
-    let
-      fs = cfg.fileSystems.${path};
-    in
-    fs.fsType == "btrfs"
-    && fs.device == "/dev/mapper/cryptroot"
-    && builtins.elem "compress=zstd:5" fs.options
-  )
-  [
-    "/"
-    "/nix"
-    "/home"
-  ];
-assert cfg.fileSystems."/nix".neededForBoot;
+assert cfg.fileSystems."/".device == "surfacepool/root";
+assert cfg.fileSystems."/nix".device == "surfacepool/nix";
+assert lib.all (path: cfg.fileSystems.${path}.fsType == "zfs"
+  && cfg.fileSystems.${path}.neededForBoot
+  && builtins.elem "zfsutil" cfg.fileSystems.${path}.options) [ "/" "/nix" ];
+assert !(cfg.fileSystems ? "/home");
+assert builtins.elem "local-fs.target" cfg.systemd.services.zfs-mount.requiredBy;
 assert cfg.swapDevices == [ ];
 assert builtins.elem "nohibernate" cfg.boot.kernelParams;
 assert builtins.elem "mem_sleep_default=deep" cfg.boot.kernelParams;
