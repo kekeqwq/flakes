@@ -16,7 +16,7 @@
 
 上述大小适用于这块 953.87 GiB NVMe；另留 GPT 和对齐所需的少量扇区。systemd-boot 最多保留八个启动代，实际容量取决于完整 UKI 的大小。
 
-根卷使用 LUKS2 AES-XTS（`cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512`）。Denali initrd 只纳入此根卷所需的加密模块，不请求通用列表中的旧密码算法和 AF_ALG；保留 `dm_crypt`，用户空间的 cryptsetup 使用 OpenSSL/libargon2。改用其他根卷密码算法时须同步检查 initrd 配置。不要强制关闭 `boot.initrd.services.lvm.enable`：NixOS 的 LUKS 默认借它安装 `10-dm.rules` 等 device-mapper 规则。这不会增加 LVM 分区或逻辑卷；缺少规则时，FIDO2 解密成功后仍会无限等待 `/dev/mapper/cryptroot`。
+根卷使用 LUKS2 AES-XTS（`cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512`）。Denali initrd 只纳入此根卷所需的加密模块，不请求通用列表中的旧密码算法和 AF_ALG；保留 `dm_crypt`，用户空间的 cryptsetup 使用 OpenSSL/libargon2。改用其他根卷密码算法时须同步检查 initrd 配置。不要强制关闭 `boot.initrd.services.lvm.enable`：NixOS 的 LUKS 默认借它安装 `10-dm.rules` 等 device-mapper 规则。这不会增加 LVM 分区或逻辑卷；缺少规则时，FIDO2 解密成功后仍会无限等待 `/dev/mapper/cryptroot`。根挂载显式设 `x-systemd.device-timeout=0`，不因无人处理解锁而让 mapper 等待作业超时。Key 不在场时仍使用原有 10 秒枚举窗口，之后允许输入恢复口令；该窗口不是触摸时限，也不限制恢复口令界面等待时间。
 
 文件系统启用 `compress=zstd:5,noatime`。以后需要 swap 时，可在同一个加密 Btrfs 里新建 `@swap` 子卷，用 `btrfs filesystem mkswapfile` 按需创建交换文件，并启用 Denali 内核的 `CONFIG_SWAP`，不必重分区。若再做休眠，initrd 要先解锁 `cryptroot` 再定位休眠镜像；须另行启用内核休眠支持并验证真机恢复。
 
