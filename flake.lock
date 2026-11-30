@@ -364,11 +364,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1795960922,
-        "narHash": "sha256-N6X7gYr8UOngSrt0JJg9FoUKQLs5BfkKWTXwWSRWZeg=",
+        "lastModified": 1796023865,
+        "narHash": "sha256-a3qcXzItuwDA89Bw+l1GQhAwoSdP64smx9SD3IvOkfE=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "7d8de1ad0d6ea99246c8ddbaa88f88c3b38be2a8",
+        "rev": "38b4bf96a34a9343e8fb5ae7f87037cf04873548",
         "type": "github"
       },
       "original": {
@@ -422,11 +422,11 @@
     "spotx-bash": {
       "flake": false,
       "locked": {
-        "lastModified": 1795982586,
-        "narHash": "sha256-Xanewm2/W6HUBZx/5DJHPWm4OhPU9FX9t2jA85WYV4E=",
+        "lastModified": 1796005539,
+        "narHash": "sha256-daTjdge4uIu7Ez68f7exg4S+3NzeqMP+7+j73c8Bvv4=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Bash",
-        "rev": "eceef86f88823c263d43382651bf5f1e6bd26cdf",
+        "rev": "13f386d0833ff5ec236dc81761c16ea8d4796568",
         "type": "github"
       },
       "original": {
@@ -444,11 +444,11 @@
         "spotx-bash": "spotx-bash"
       },
       "locked": {
-        "lastModified": 1795984469,
-        "narHash": "sha256-/NNE4tjt0+KQA0bG2pL9QIa148ikdJ7woX49LwhEzE8=",
+        "lastModified": 1796027322,
+        "narHash": "sha256-RX+eMfR7bby2fb9gd9gsuoxoPGpxhhMBaUUJVZ+DT0Q=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
-        "rev": "13ad6e9b2a8789e34fc2789c15216fe96a4053af",
+        "rev": "f7f8d13d461672f90f29a8c068622f37aab6432b",
         "type": "github"
       },
       "original": {

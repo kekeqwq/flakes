@@ -9,7 +9,10 @@ symlinkJoin {
   name = "anki-${anki.version}-with-ffmpeg";
   inherit (anki) pname version;
   meta = removeAttrs anki.meta [ "outputsToInstall" ];
-  paths = [ anki anki.man ];
+  paths = [
+    anki
+    anki.man
+  ];
   nativeBuildInputs = [ makeWrapper ];
 
   # Migaku probes both commands via PATH before trying its own downloads.

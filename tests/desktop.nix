@@ -260,6 +260,19 @@ assert lib.any (p: (p.pname or "") == "pikpaktui") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pikpaktui") off.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "dbgate") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "dbgate") off.environment.systemPackages;
+assert lib.any (p: (p.pname or "") == "sshuttle") off.environment.systemPackages;
+assert lib.all (name: lib.any (p: (p.pname or "") == name) off.environment.systemPackages) [
+  "mongosh"
+  "redis-cli"
+];
+assert
+  !lib.any (
+    p:
+    builtins.elem (p.pname or "") [
+      "redis"
+      "mongodb"
+    ]
+  ) off.environment.systemPackages;
 assert lib.any (
   p: (p.pname or "") == "anki" && lib.hasSuffix "-with-ffmpeg" p.name
 ) c.environment.systemPackages;
