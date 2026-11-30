@@ -18,6 +18,7 @@ in
   environment.systemPackages =
     with pkgs;
     [
+      anki
       localsend
       (prismlauncher.override {
         # Minecraft 26.3 loads system FreeType via LWJGL on Linux.
