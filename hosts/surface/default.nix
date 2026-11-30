@@ -25,6 +25,18 @@ in
   system.stateVersion = "27.05";
 
   security.rtkit.enable = true;
+  # The gen6 first boot stalled its journal right at zfs-mount while the
+  # boot animation kept rendering, then reset to firmware. Keep the journal
+  # persistent from PID 1's start (no volatile flush burst racing zfs-mount)
+  # and leave stuck-task breadcrumbs if the storage layer wedges again.
+  services.journald.extraConfig = ''
+    Storage = "persistent"
+  '';
+  boot.kernel.sysctl = {
+    "kernel.hung_task_timeout_secs" = "120";
+    "kernel.hung_task_check_interval_secs" = "60";
+    "kernel.hung_task_warnings" = "10";
+  };
   surface.devices.denali = {
     enable = true;
     boot = {
