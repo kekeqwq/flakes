@@ -465,11 +465,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795964158,
-        "narHash": "sha256-EuQEJn5KIupz1X+ICQuFg/8rr4yFLgPc1KIk3ezPqSE=",
+        "lastModified": 1796042650,
+        "narHash": "sha256-k2ilbJv/gMlI4Gb7rWjc5Za49/F2+UQsS/h/52wFjx4=",
         "owner": "kekeqwq",
         "repo": "surface.nix",
-        "rev": "05a815a72099c59e37f8b2af08ba596bd2a940b9",
+        "rev": "2785b233ba1203134c2bc2ed85cca5d628e99d6f",
         "type": "github"
       },
       "original": {
