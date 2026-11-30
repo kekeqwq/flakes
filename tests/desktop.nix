@@ -260,6 +260,8 @@ assert lib.any (p: (p.pname or "") == "pikpaktui") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pikpaktui") off.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "dbgate") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "dbgate") off.environment.systemPackages;
+assert c.home-manager.users.keke.home.file ? ".pi/agent/skills/pikpak";
+assert !(off.home-manager.users.keke.home.file ? ".pi/agent/skills/pikpak");
 assert lib.any (p: (p.pname or "") == "sshuttle") off.environment.systemPackages;
 assert lib.all (name: lib.any (p: (p.pname or "") == name) off.environment.systemPackages) [
   "mongosh"
