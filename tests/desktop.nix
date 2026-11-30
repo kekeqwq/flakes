@@ -258,6 +258,8 @@ assert lib.any (p: (p.pname or "") == "pycharm") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pycharm") off.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "pikpaktui") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pikpaktui") off.environment.systemPackages;
+assert lib.any (p: (p.pname or "") == "dbgate") c.environment.systemPackages;
+assert !lib.any (p: (p.pname or "") == "dbgate") off.environment.systemPackages;
 assert lib.any (
   p: (p.pname or "") == "anki" && lib.hasSuffix "-with-ffmpeg" p.name
 ) c.environment.systemPackages;

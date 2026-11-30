@@ -16,6 +16,7 @@
   environment.systemPackages =
     with pkgs;
     [
+      dbgate
       mpv
       pikpaktui
       scrcpy
