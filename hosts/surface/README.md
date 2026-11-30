@@ -50,3 +50,19 @@ zpool set bootfs=surfacepool/root surfacepool
 分别验证触摸启动、延迟触摸、拔掉 Key 后恢复口令启动；核对 mapper 后才导入、`/` 和 `/nix` 实际在 ZFS、`/home` 由 ZFS 挂载、压缩继承且私密 dataset 仍锁定。再测普通 switch 后重启、可用代回退，以及独立救援介质解锁后只读导入和读回文件。不要先启用更高版本的池特性。构建与 U 盘上的 ZFS 冒烟测试不等于新布局的空白盘首启。
 
 仍按原配置验收触控、HHKB、OLED、SSH/sudo、Niri/Sunshine、FullIO 0 dB / GainStep 30 与独立 MicArray。`deep` 仍是唯一挂起模式，短按电源或合盖请求休眠，空闲只锁屏；有活动音频流时 FullIO 拒绝本次挂起，不绕过保护。
+
+## 已知风险与取证
+
+存储栈是**未合并上游的实验性 OpenZFS**（PR #19507，`2.4.99-1`，内核每次启动都会打印
+EXPERIMENTAL 警告），这是当前基线的已知风险。2026-11-30 gen6 首启出现过一次早期
+stage 2 卡死：FIDO 解锁后 Plymouth 转圈持续较久，日志停在 `zfs-mount` 与 journald
+转持久化同一秒，随后整机复位回固件徽标；该 boot 记录 `ff5fa090…` 无 panic/oops、
+无正常关机，initrd（解锁、导入、挂载、激活）全部健康。同代其后两次启动正常，
+属非确定性故障；证据指向 zfs-mount/日志转储并发窗口的 I/O 层停摆，但尚未抓到具体
+死锁点，ZFS 之下的 LUKS/NVMe 与 udev 冷插拔期探测顺序也未排除。
+
+为此 journald 设为 `Storage=persistent`（去掉与 zfs-mount 竞争的转储爆发），并启用
+`kernel.hung_task_timeout_secs=120` 留下卡死线程告警。若再次复现，先取
+`journalctl --list-boots` 与该 boot 的完整日志，再对照 hung_task 输出；不要先改
+ZFS/挂载语义。根治依赖 Linux 7.4 正式版与官方支持的 OpenZFS 版本，在此之前接受
+偶发启动风险并保留救援介质与上一代回退。
