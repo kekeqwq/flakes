@@ -258,7 +258,9 @@ assert lib.any (p: (p.pname or "") == "pycharm") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pycharm") off.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "pikpaktui") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pikpaktui") off.environment.systemPackages;
-assert lib.any (p: (p.pname or "") == "anki") c.environment.systemPackages;
+assert lib.any (
+  p: (p.pname or "") == "anki" && lib.hasSuffix "-with-ffmpeg" p.name
+) c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "anki") off.environment.systemPackages;
 assert lib.all (font: builtins.elem (toString font) (map toString c.fonts.packages)) [
   enabled.pkgs.dejavu_fonts
