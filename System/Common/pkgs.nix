@@ -6,23 +6,6 @@
 }:
 
 let
-  # Nixpkgs bundles redis-cli and redis-server in one output. Copy the client
-  # rather than symlinking it, so the server package is not a runtime dependency.
-  redisCli =
-    pkgs.runCommand "redis-cli-${pkgs.redis.version}"
-      {
-        pname = "redis-cli";
-        disallowedReferences = [ pkgs.redis ];
-        meta = {
-          description = "Redis command-line client";
-          inherit (pkgs.redis.meta) license platforms;
-          mainProgram = "redis-cli";
-        };
-      }
-      ''
-        install -Dm755 ${pkgs.redis}/bin/redis-cli "$out/bin/redis-cli"
-      '';
-
   # Downloads' local tools.node imports execjs; PyExecJS is not in this nixpkgs.
   # Pin and build the upstream release instead of installing into system Python.
   pyexecjs = pkgs.python3Packages.buildPythonPackage rec {
@@ -138,6 +121,7 @@ in
     ripgrep
     sshuttle
     mongosh
-    redisCli
+    redis # Full client/server binaries; no service is enabled.
+    mongodb
   ];
 }
