@@ -8,6 +8,11 @@ patch:
     ascii_mode: false
     _pi_chinese_lock: true
 
+  app_options/com.superlogical.rex:
+    ascii_mode: false
+    _pi_chinese_lock: true
+    _pi_no_tmux_prefix: true
+
   #us_keyboard_layout: true                         # 键盘选项：应用美式键盘布局
   #show_notifications_when: growl_is_running        # 状态通知，默认装有Growl时显示，全开(always)/全关(never)
 

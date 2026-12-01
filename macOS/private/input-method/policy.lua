@@ -4,8 +4,9 @@ M.ABC = 'com.apple.keylayout.ABC'
 M.RIME = 'im.rime.inputmethod.Squirrel.Hans'
 M.WEZTERM = 'com.github.wez.wezterm'
 M.GHOSTTY = 'com.mitchellh.ghostty'
+M.REX = 'com.superlogical.rex'
 function M.isTerminal(bundle)
-  return bundle == M.WEZTERM or bundle == M.GHOSTTY
+  return bundle == M.WEZTERM or bundle == M.GHOSTTY or bundle == M.REX
 end
 function M.managed(bundle)
   return bundle == 'org.gnu.Emacs' or bundle == 'com.abueammar.tinycast'
@@ -121,6 +122,16 @@ function M.piContext(terminal, clients, contexts, now)
   return fallback
 end
 function M.desired(bundle, terminal, clients, contexts, now, memories, prefixHeld)
+  if bundle == M.REX then
+    -- Rex owns the tab and split focus. Do not consult tmux or its prefix latch.
+    if terminal and terminal.pane then
+      for _, ctx in ipairs(contexts) do
+        if ctx.rexBlock == terminal.pane and not ctx.tmuxPane
+            and ctx.editing == true and fresh(ctx, now) then return M.RIME, ctx end
+      end
+    end
+    return M.ABC
+  end
   -- Prefix is armed for a shortcut, or the user has not cancelled it yet.
   if M.isTerminal(bundle) and prefixHeld then return M.ABC end
   if bundle == M.GHOSTTY and shellIdentity(terminal and terminal.title) then return M.ABC end

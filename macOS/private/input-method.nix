@@ -31,8 +31,13 @@ let
         mkdir -p "$out"
         cp ${source}/* "$out/"
         substituteInPlace "$out/init.lua" \
-          --replace-fail '@INPUT_SOURCE_SELECT@' '${sourceActuator}/bin/input-method-select'
+          --replace-fail '@INPUT_SOURCE_SELECT@' '${sourceActuator}/bin/input-method-select' \
+          --replace-fail '@REX_FOCUS@' '${rexFocus}'
       '';
+  rexFocus = pkgs.writeScript "input-method-rex-focus" ''
+    #!${pkgs.python3}/bin/python3
+    ${builtins.readFile (source + /rex-focus.py)}
+  '';
   tmuxReporter = import (shared + "/reporter.nix") { inherit pkgs; };
   prefixSwitcher = pkgs.writeScriptBin "input-method-prefix" ''
     #!${pkgs.python3}/bin/python3

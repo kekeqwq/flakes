@@ -63,7 +63,9 @@ test("factory registers lifecycle without creating timers or files", () => {
   });
   assert.deepEqual([...events.keys()], ["session_start", "session_shutdown"]);
 });
-test("direct Ghostty publishes exact surface identity, focus and shutdown lease", () => {
+const terminals = process.platform === "darwin" ? ["Ghostty", "Rex"] : ["Ghostty"];
+for (const terminal of terminals) test(`${terminal} publishes exact identity, focus and shutdown lease`, () => {
+  const rex = terminal === "Rex";
   const home = mkdtempSync(join(tmpdir(), "pi-ime-direct-"));
   const keys = [
     "HOME",
@@ -71,6 +73,7 @@ test("direct Ghostty publishes exact surface identity, focus and shutdown lease"
     "TMUX_PANE",
     "WEZTERM_PANE",
     "GHOSTTY_SURFACE_ID",
+    "REX_BLOCK",
   ];
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   const originalInterval = globalThis.setInterval;
@@ -91,7 +94,10 @@ test("direct Ghostty publishes exact surface identity, focus and shutdown lease"
     delete process.env.TMUX;
     process.env.TMUX_PANE = "%inherited"; // Without TMUX this is not a tmux context.
     delete process.env.WEZTERM_PANE;
-    process.env.GHOSTTY_SURFACE_ID = "surface-a";
+    delete process.env.REX_BLOCK;
+    delete process.env.GHOSTTY_SURFACE_ID;
+    if (rex) process.env.REX_BLOCK = "block:ab12";
+    else process.env.GHOSTTY_SURFACE_ID = "surface-a";
     globalThis.setInterval = (cb) => {
       timerCallback = cb;
       return { unref() {} };
@@ -131,11 +137,12 @@ test("direct Ghostty publishes exact surface identity, focus and shutdown lease"
       },
     );
     const value = () => JSON.parse(readFileSync(file, "utf8"));
-    assert.equal(value().ghosttySurface, "surface-a");
+    assert.equal(value().ghosttySurface, rex ? null : "surface-a");
+    assert.equal(value().rexBlock, rex ? "block:ab12" : null);
     assert.equal(value().pid, process.pid);
     assert.equal(value().tmuxPane, null);
     assert.equal(value().editing, true);
-    assert.equal(titles.at(-1), `pi-ime:${process.pid}:surface-a`);
+    assert.equal(titles.at(-1), rex ? undefined : `pi-ime:${process.pid}:surface-a`);
     editor.focused = false;
     assert.equal(value().editing, false);
     editor.focused = true;

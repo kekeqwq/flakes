@@ -32,6 +32,10 @@ function M.func(key, env)
     return 2
   end
   enforce(ctx)
+  if ctx:get_option('_pi_no_tmux_prefix') then
+    env.pi_prefix_until = nil
+    return 2
+  end
   local name = repr(key)
   -- Release events must not consume the pending next-key passthrough.
   if name and name:find('Release+', 1, true) then return 2 end

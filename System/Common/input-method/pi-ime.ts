@@ -77,6 +77,8 @@ export default function inputMethod(pi: ExtensionAPI) {
           updated: Date.now() / 1000,
           weztermPane: process.env.WEZTERM_PANE ?? null,
           ghosttySurface: process.env.GHOSTTY_SURFACE_ID ?? null,
+          rexBlock: process.platform === "darwin" && !process.env.TMUX
+            ? (process.env.REX_BLOCK ?? null) : null,
           tmuxPane: process.env.TMUX ? (process.env.TMUX_PANE ?? null) : null,
           socket: process.env.TMUX?.split(",")[0] ?? null,
         }),
@@ -117,7 +119,8 @@ export default function inputMethod(pi: ExtensionAPI) {
       !ctx.hasUI ||
       (!process.env.WEZTERM_PANE &&
         !process.env.TMUX &&
-        !process.env.GHOSTTY_SURFACE_ID)
+        !process.env.GHOSTTY_SURFACE_ID &&
+        !(process.platform === "darwin" && process.env.REX_BLOCK))
     )
       return;
     if (enabled) {

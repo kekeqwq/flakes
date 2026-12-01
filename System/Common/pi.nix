@@ -122,7 +122,7 @@ in
       "${catppuccinThemes}/catppuccin-mocha.json";
     programs.pi.coding-agent = {
       enable = true;
-      # Ghostty/tmux support native appearance notifications (mode 2031).
+      # Ghostty/tmux and Rex use Pi's native terminal appearance support (mode 2031).
       # No WezTerm-specific periodic palette-query patch is needed.
       package = piPackage;
       # Upstream merges these public display preferences into mutable settings.json;

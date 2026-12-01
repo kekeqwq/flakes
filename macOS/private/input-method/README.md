@@ -38,6 +38,16 @@ synchronous root-key binding blocks normal tmux shortcuts.
 ## Activation and testing
 
 Home Manager reloads an existing default tmux server when its config changes.
+Rex is independent of Ghostty/tmux. When the local Rex app has a terminal
+focused, the manager queries its current tab and focused block via the bundled
+Rex CLI. Only that block's live local Pi editing lease selects Squirrel; shell
+panes, dialogs and unresolved focus use ABC. No keystrokes or terminal content
+are read. If the connected app reports multiple attached sessions without an
+unambiguous selection, the manager falls back to ABC rather than guessing.
+Rex uses the same native Pi appearance setting as Ghostty, without a forced
+theme or a separate polling extension. Existing Pi sessions in Rex must reload
+their extensions or restart Pi to start reporting their block identity.
+
 A custom server may need `tmux -S <socket> source-file ~/.config/tmux/tmux.conf`.
 A tmux popup takes keyboard focus without changing the active pane. The focus
 hooks make the covered Pi yield to ABC, then restore Chinese when its editor

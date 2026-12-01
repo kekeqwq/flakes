@@ -8,6 +8,7 @@ local active, generation = nil, 0
 local schedule
 local ghosttyFocus, ghosttyFocusTask, ghosttyFocusExit
 local ghosttyFocusRequestedAt = 0
+local rexFocus, rexTask, rexRequestAt
 local pending, verify
 local nativeTask, nativeKey, nativeApplied, nativeExit
 local nativeAttempts = 0
@@ -61,7 +62,52 @@ local function prefixHeld()
   -- A missed restore expires instead of pinning ABC indefinitely.
   return type(value.expires) == 'number' and hs.timer.secondsSinceEpoch() <= value.expires
 end
+local function rexTerminal()
+  local app = hs.application.frontmostApplication()
+  if not app or app:bundleID() ~= policy.REX then return nil end
+  local win = hs.window.focusedWindow()
+  if not win or win:application():pid() ~= app:pid() then return nil end
+  local ok, terminal = pcall(function()
+    local e = hs.axuielement.systemWideElement():attributeValue('AXFocusedUIElement')
+    return e and e:pid() == app:pid() and e:attributeValue('AXRole') == 'AXTextArea'
+      and e:attributeValue('AXDescription') == 'Terminal'
+  end)
+  if ok and terminal then return win:id(), app:pid() end
+end
+local function clearRex()
+  local running = rexTask
+  rexFocus, rexTask, rexRequestAt = nil, nil, nil
+  if running then running:terminate() end
+end
+local function rexRecord()
+  local window, pid = rexTerminal()
+  if not window then clearRex(); return nil end
+  if rexFocus and (rexFocus.window ~= window or rexFocus.pid ~= pid) then clearRex() end
+  local now = hs.timer.secondsSinceEpoch()
+  if not rexTask and (not rexRequestAt or now - rexRequestAt >= 0.32) then
+    rexRequestAt = now
+    local task
+    task = hs.task.new('@REX_FOCUS@', function(code, output)
+      if rexTask ~= task then return end
+      rexTask = nil
+      local currentWindow, currentPid = rexTerminal()
+      if currentWindow ~= window or currentPid ~= pid then rexFocus = nil; return end
+      local pane = code == 0 and output:match('^(block:[0-9a-f%-]+)%s*$') or nil
+      local previous = rexFocus and rexFocus.pane
+      rexFocus = {window=window, pid=pid, pane=pane, updated=hs.timer.secondsSinceEpoch()}
+      if previous ~= pane and schedule then schedule() end
+    end, {tostring(pid)})
+    if task then
+      task:setEnvironment({HOME=os.getenv('HOME'), USER=os.getenv('USER'),
+        TMPDIR=os.getenv('TMPDIR'), PATH='/usr/bin:/bin:/usr/sbin:/sbin'})
+    end
+    rexTask = task
+    if not task or not task:start() then rexTask = nil end
+  end
+  return rexFocus and now - rexFocus.updated < 0.7 and rexFocus or nil
+end
 local function terminalRecord(bundle)
+  if policy.REX and bundle == policy.REX then return rexRecord() end
   -- WezTerm reports its pane over its own Lua hook; Ghostty has no scripting,
   -- so the window title (pushed by tmux set-titles) identifies its client.
   if bundle == policy.WEZTERM then
@@ -116,6 +162,10 @@ end
 local function desired()
   local bundle = frontBundle()
   if not bundle then return nil end
+  if policy.REX and bundle == policy.REX then
+    return policy.desired(bundle, rexRecord(), {}, records(root .. '/pi'),
+                          hs.timer.secondsSinceEpoch(), memories, false)
+  end
   return policy.desired(bundle, terminalRecord(bundle),
                         records(root .. '/tmux', 'clients'), records(root .. '/pi'),
                         hs.timer.secondsSinceEpoch(), memories, prefixHeld())
@@ -162,6 +212,7 @@ local function apply(attempt)
   local bundle = frontBundle()
   if not bundle then return end
   if bundle ~= active then
+    clearRex()
     note('app', bundle)
     active = bundle
     generation = generation + 1
@@ -235,7 +286,7 @@ function M.status()
            ghosttyFocusExit = ghosttyFocusExit, ghosttyFocusPending = ghosttyFocusTask ~= nil }
 end
 function M.stop()
-  cancel(pending); cancel(verify); cancelNative()
+  cancel(pending); cancel(verify); cancelNative(); clearRex()
   if ghosttyFocusTask then ghosttyFocusTask:terminate(); ghosttyFocusTask = nil end
   M.appWatcher:stop(); M.windowWatcher:unsubscribeAll(); M.fileWatcher:stop()
   M.leaseTimer:stop()
