@@ -266,7 +266,7 @@ assert lib.any (p: (p.pname or "") == "sshuttle") off.environment.systemPackages
 assert lib.all (name: lib.any (p: (p.pname or "") == name) off.environment.systemPackages) [
   "mongosh"
   "redis"
-  "mongodb"
+  "mongodb-ce"
 ];
 assert lib.any (
   p: (p.pname or "") == "anki" && lib.hasSuffix "-with-ffmpeg" p.name

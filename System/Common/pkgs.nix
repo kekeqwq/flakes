@@ -122,6 +122,6 @@ in
     sshuttle
     mongosh
     redis # Full client/server binaries; no service is enabled.
-    mongodb
+    mongodb-ce # Official prebuilt server binaries; no service is enabled.
   ];
 }
