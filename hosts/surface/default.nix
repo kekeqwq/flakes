@@ -100,6 +100,13 @@ in
   # The kernel default also applies before systemd runs; an unsupported
   # deep mode must not silently fall back to s2idle in systemd-sleep.
   boot.kernelParams = [ "mem_sleep_default=deep" ];
+  # After the long AC wake failure logind kept requesting sleep with the lid
+  # still closed. Use an explicit power-key request on AC or when docked
+  # until the resume path is qualified. Keep undocked battery lid suspend.
+  services.logind.settings.Login = {
+    HandleLidSwitchExternalPower = lib.mkForce "ignore";
+    HandleLidSwitchDocked = lib.mkForce "ignore";
+  };
   systemd.sleep.settings.Sleep = {
     AllowSuspend = true;
     MemorySleepMode = "deep";

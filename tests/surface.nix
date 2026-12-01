@@ -102,6 +102,11 @@ assert builtins.elem "local-fs.target" cfg.systemd.services.zfs-mount.requiredBy
 assert cfg.swapDevices == [ ];
 assert builtins.elem "nohibernate" cfg.boot.kernelParams;
 assert builtins.elem "mem_sleep_default=deep" cfg.boot.kernelParams;
+assert cfg.services.logind.settings.Login.HandlePowerKey == "suspend";
+assert cfg.services.logind.settings.Login.HandleLidSwitch == "suspend";
+assert cfg.services.logind.settings.Login.HandleLidSwitchExternalPower == "ignore";
+assert cfg.services.logind.settings.Login.HandleLidSwitchDocked == "ignore";
+assert cfg.services.logind.settings.Login.IdleAction == "ignore";
 assert
   cfg.systemd.sleep.settings.Sleep == {
     AllowSuspend = true;

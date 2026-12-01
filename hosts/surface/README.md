@@ -49,7 +49,7 @@ zpool set bootfs=surfacepool/root surfacepool
 
 分别验证触摸启动、延迟触摸、拔掉 Key 后恢复口令启动；核对 mapper 后才导入、`/` 和 `/nix` 实际在 ZFS、`/home` 由 ZFS 挂载、压缩继承且私密 dataset 仍锁定。再测普通 switch 后重启、可用代回退，以及独立救援介质解锁后只读导入和读回文件。不要先启用更高版本的池特性。构建与 U 盘上的 ZFS 冒烟测试不等于新布局的空白盘首启。
 
-仍按原配置验收触控、HHKB、OLED、SSH/sudo、Niri/Sunshine、FullIO 0 dB / GainStep 30 与独立 MicArray。`deep` 仍是唯一挂起模式，短按电源或合盖请求休眠，空闲只锁屏；有活动音频流时 FullIO 拒绝本次挂起，不绕过保护。
+仍按原配置验收触控、HHKB、OLED、SSH/sudo、Niri/Sunshine、FullIO 0 dB / GainStep 30 与独立 MicArray。`deep` 仍是唯一挂起模式，短按电源键仍请求休眠，未接电且未扩展时合盖也请求休眠；插电或连接扩展显示器时暂不自动合盖休眠，以免恢复异常后反复入睡。空闲只锁屏；有活动音频流时 FullIO 拒绝本次挂起，不绕过保护。
 
 ## 已知风险与取证
 
