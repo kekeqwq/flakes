@@ -45,7 +45,11 @@ in
     };
     keyboard.hhkb.enable = true;
     # Keep the native touch stack on whichever daily kernel is selected.
-    touchscreen.native.enable = true;
+    touchscreen.native = {
+      enable = true;
+      # Temporary failure-only diagnostics for the closed-lid wake test.
+      a1Diagnostic = true;
+    };
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
     power.disableUnusedUfsIce = true;
