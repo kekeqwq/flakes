@@ -8,7 +8,12 @@ local active, generation = nil, 0
 local schedule
 local ghosttyFocus, ghosttyFocusTask, ghosttyFocusExit
 local ghosttyFocusRequestedAt = 0
-local rexFocus, rexTask, rexRequestAt
+local rexFocus, rexTask, rexRequestAt, rexUnknownAt
+local rexFocusReason, rexObserver, rexObserverPid, rexFocusEpoch
+local rexChinese, rexDowngradeAt
+local REX_POLL = 0.32
+local REX_SNAPSHOT_MAX_AGE = 1.6
+local REX_AX_GRACE = 0.45
 local pending, verify
 local nativeTask, nativeKey, nativeApplied, nativeExit
 local nativeAttempts = 0
@@ -67,32 +72,100 @@ local function rexTerminal()
   if not app or app:bundleID() ~= policy.REX then return nil end
   local win = hs.window.focusedWindow()
   if not win or win:application():pid() ~= app:pid() then return nil end
-  local ok, terminal = pcall(function()
-    local e = hs.axuielement.systemWideElement():attributeValue('AXFocusedUIElement')
-    return e and e:pid() == app:pid() and e:attributeValue('AXRole') == 'AXTextArea'
-      and e:attributeValue('AXDescription') == 'Terminal'
+  local pid = app:pid()
+  local function classify(element)
+    if not element or element:pid() ~= pid then return 'unknown' end
+    local role = element:attributeValue('AXRole')
+    if not role then return 'unknown' end
+    if role ~= 'AXTextArea' then return 'nonterminal' end
+    local description = element:attributeValue('AXDescription')
+    if not description then return 'unknown' end
+    return description == 'Terminal' and 'terminal' or 'nonterminal'
+  end
+  local ok, kind = pcall(function()
+    return classify(hs.axuielement.systemWideElement():attributeValue('AXFocusedUIElement'))
   end)
-  if ok and terminal then return win:id(), app:pid() end
+  if not ok or kind == 'unknown' then
+    -- An input-method candidate window can temporarily own system-wide AX
+    -- focus without taking the terminal focus inside the frontmost Rex app.
+    ok, kind = pcall(function()
+      return classify(hs.axuielement.applicationElement(app):attributeValue('AXFocusedUIElement'))
+    end)
+  end
+  return win:id(), pid, ok and kind or 'unknown'
 end
-local function clearRex()
+local function resetRexQuery()
   local running = rexTask
-  rexFocus, rexTask, rexRequestAt = nil, nil, nil
+  rexTask, rexRequestAt = nil, nil
+  rexFocusEpoch = (rexFocusEpoch or 0) + 1
   if running then running:terminate() end
 end
+local function clearRex()
+  resetRexQuery()
+  rexFocus, rexUnknownAt = nil, nil
+end
+local function watchRexFocus(bundle)
+  local app = bundle == policy.REX and hs.application.frontmostApplication()
+  local pid = app and app:pid()
+  if rexObserverPid == pid then return end
+  if rexObserver then rexObserver:stop() end
+  rexObserver, rexObserverPid = nil, pid
+  if not pid or not hs.axuielement.observer then return end
+  -- Focus notifications remove the wait for the polling interval when
+  -- switching tabs/splits. No global key/mouse taps or input buffering.
+  local ok, observer = pcall(function()
+    local watcher = hs.axuielement.observer.new(pid)
+    watcher:callback(function()
+      if rexObserver ~= watcher or frontBundle() ~= policy.REX then return end
+      -- Invalidate the result of an in-flight query, but let it finish. AX
+      -- bursts must not keep killing the subprocess before it can answer.
+      rexFocusEpoch = (rexFocusEpoch or 0) + 1
+      rexRequestAt = nil
+      schedule()
+    end)
+    local element = hs.axuielement.applicationElement(app)
+    watcher:addWatcher(element, 'AXFocusedUIElementChanged')
+    watcher:start()
+    return watcher
+  end)
+  if ok then rexObserver = observer end
+end
 local function rexRecord()
-  local window, pid = rexTerminal()
-  if not window then clearRex(); return nil end
+  local window, pid, kind = rexTerminal()
+  if not window or kind == 'nonterminal' then
+    rexFocusReason = kind or 'no-window'
+    clearRex(); return nil
+  end
   if rexFocus and (rexFocus.window ~= window or rexFocus.pid ~= pid) then clearRex() end
   local now = hs.timer.secondsSinceEpoch()
-  if not rexTask and (not rexRequestAt or now - rexRequestAt >= 0.32) then
+  if kind == 'unknown' then
+    rexUnknownAt = rexUnknownAt or now
+    rexFocusReason = 'ax-unavailable'
+    if now - rexUnknownAt >= REX_AX_GRACE then clearRex(); return nil end
+    return rexFocus and now - rexFocus.updated < REX_SNAPSHOT_MAX_AGE and rexFocus or nil
+  end
+  rexUnknownAt = nil
+  if not rexTask and (not rexRequestAt or now - rexRequestAt >= REX_POLL) then
     rexRequestAt = now
+    local epoch = rexFocusEpoch
     local task
     task = hs.task.new('@REX_FOCUS@', function(code, output)
       if rexTask ~= task then return end
       rexTask = nil
-      local currentWindow, currentPid = rexTerminal()
-      if currentWindow ~= window or currentPid ~= pid then rexFocus = nil; return end
-      local pane = code == 0 and output:match('^(block:[0-9a-f%-]+)%s*$') or nil
+      if epoch ~= rexFocusEpoch then schedule(); return end
+      local currentWindow, currentPid, currentKind = rexTerminal()
+      if currentWindow ~= window or currentPid ~= pid or currentKind == 'nonterminal' then
+        clearRex(); return
+      end
+      if code ~= 0 then
+        -- One slow/failed query must not erase a recent verified block. Its
+        -- timestamp is not renewed, so sustained failure still falls to ABC.
+        rexFocusReason = 'query-failed'
+        return
+      end
+      if currentKind ~= 'terminal' then return end
+      local pane = output:match('^(block:[0-9a-f%-]+)%s*$')
+      rexFocusReason = pane and 'focused-block' or 'no-focused-block'
       local previous = rexFocus and rexFocus.pane
       rexFocus = {window=window, pid=pid, pane=pane, updated=hs.timer.secondsSinceEpoch()}
       if previous ~= pane and schedule then schedule() end
@@ -104,7 +177,7 @@ local function rexRecord()
     rexTask = task
     if not task or not task:start() then rexTask = nil end
   end
-  return rexFocus and now - rexFocus.updated < 0.7 and rexFocus or nil
+  return rexFocus and now - rexFocus.updated < REX_SNAPSHOT_MAX_AGE and rexFocus or nil
 end
 local function terminalRecord(bundle)
   if policy.REX and bundle == policy.REX then return rexRecord() end
@@ -163,8 +236,24 @@ local function desired()
   local bundle = frontBundle()
   if not bundle then return nil end
   if policy.REX and bundle == policy.REX then
-    return policy.desired(bundle, rexRecord(), {}, records(root .. '/pi'),
-                          hs.timer.secondsSinceEpoch(), memories, false)
+    local terminal = rexRecord()
+    local now = hs.timer.secondsSinceEpoch()
+    local want, context = policy.desired(bundle, terminal, {}, records(root .. '/pi'), now, memories, false)
+    local pane = terminal and terminal.pane
+    if want == policy.RIME then
+      rexChinese, rexDowngradeAt = {pane=pane, window=terminal.window, context=context}, nil
+    elseif rexChinese then
+      local window = hs.window.focusedWindow()
+      -- A different confirmed pane/window is immediate. On the same pane,
+      -- absorb short editor/AX gaps rather than cancelling CJK preedit.
+      if (not pane or pane == rexChinese.pane) and (not window or window:id() == rexChinese.window) then
+        rexDowngradeAt = rexDowngradeAt or now
+        if now - rexDowngradeAt < 0.8 then return policy.RIME, rexChinese.context end
+      end
+      note('rex-abc', pane and 'pi-not-editing-or-different-pane' or (rexFocusReason or 'unresolved'))
+      rexChinese, rexDowngradeAt = nil, nil
+    end
+    return want, context
   end
   return policy.desired(bundle, terminalRecord(bundle),
                         records(root .. '/tmux', 'clients'), records(root .. '/pi'),
@@ -183,6 +272,10 @@ local function selectTerminal(want, context, bundle)
     .. ':' .. tostring(terminal.window) .. ':' .. tostring(terminal.pane) .. ':' .. tostring(terminal.title)
   if nativeKey ~= key then
     cancelNative(); nativeKey = key; nativeApplied = nil; nativeAttempts = 0
+  end
+  if bundle == policy.REX and not nativeTask and hs.keycodes.currentSourceID() == want then
+    nativeApplied = key
+    return
   end
   if nativeTask or (nativeApplied == key and hs.keycodes.currentSourceID() == want)
       or nativeAttempts >= 3 then return end
@@ -213,6 +306,7 @@ local function apply(attempt)
   if not bundle then return end
   if bundle ~= active then
     clearRex()
+    rexChinese, rexDowngradeAt = nil, nil
     note('app', bundle)
     active = bundle
     generation = generation + 1
@@ -221,6 +315,7 @@ local function apply(attempt)
       hs.settings.set('input-method.memories', memories)
     end
   end
+  watchRexFocus(bundle)
   local want, context = desired()
   if policy.isTerminal(bundle) and want then
     selectTerminal(want, context, bundle)
@@ -283,10 +378,11 @@ function M.status()
            desired = want, pi = context and context.pid, trusted = hs.accessibilityState(),
            nativePending = nativeTask ~= nil, nativeContext = nativeApplied,
            nativeExit = nativeExit, nativeAttempts = nativeAttempts,
-           ghosttyFocusExit = ghosttyFocusExit, ghosttyFocusPending = ghosttyFocusTask ~= nil }
+           ghosttyFocusExit = ghosttyFocusExit, ghosttyFocusPending = ghosttyFocusTask ~= nil,
+           rexFocusReason = rexFocusReason }
 end
 function M.stop()
-  cancel(pending); cancel(verify); cancelNative(); clearRex()
+  cancel(pending); cancel(verify); cancelNative(); clearRex(); watchRexFocus(nil)
   if ghosttyFocusTask then ghosttyFocusTask:terminate(); ghosttyFocusTask = nil end
   M.appWatcher:stop(); M.windowWatcher:unsubscribeAll(); M.fileWatcher:stop()
   M.leaseTimer:stop()
