@@ -38,12 +38,14 @@ synchronous root-key binding blocks normal tmux shortcuts.
 ## Activation and testing
 
 Home Manager reloads an existing default tmux server when its config changes.
-Rex is independent of Ghostty/tmux. When the local Rex app has a terminal
-focused, the manager queries its current tab and focused block via the bundled
-Rex CLI. Only that block's live local Pi editing lease selects Squirrel; shell
-panes, dialogs and unresolved focus use ABC. No keystrokes or terminal content
-are read. If the connected app reports multiple attached sessions without an
-unambiguous selection, the manager falls back to ABC rather than guessing.
+Rex is independent of Ghostty/tmux. Hammerspoon asks the Mac Rex app for
+its selected session (macOS Automation permission for Rex), then asks that
+session's server for the focused pane. For remote panes, the shared Pi
+extension reports a short-lived editing bit via Rex Program Status (OSC 7501);
+for local panes the manager continues to use Pi's local lease. Shell panes
+use ABC; unavailable focus/transport leaves the current source alone. No
+keystrokes, terminal contents or editor text are read. The same Pi extension
+must be deployed on the Mac and on each remote Rex host.
 Rex uses the same native Pi appearance setting as Ghostty, without a forced
 theme or a separate polling extension. Existing Pi sessions in Rex must reload
 their extensions or restart Pi to start reporting their block identity.

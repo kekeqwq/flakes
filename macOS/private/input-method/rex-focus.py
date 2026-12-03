@@ -1,4 +1,5 @@
-"""Resolve the local Rex app's focused block without reading terminal contents."""
+"""Read focus and Pi's metadata from Rex, never terminal input or output."""
+from datetime import datetime, timezone
 import json
 import re
 import subprocess
@@ -8,39 +9,71 @@ import sys
 REX = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 BLOCK = re.compile(r"block:[0-9a-f-]+", re.ASCII)
 SESSION = re.compile(r"session:[0-9a-f-]+", re.ASCII)
+SELECTED = """
+const rex = Application('com.superlogical.rex');
+if (!rex.running()) throw Error('Rex is not running');
+const session = rex.currentSession;
+JSON.stringify([session.id(), session.remote() ? session.hostName() : null]);
+"""
 
 
-def query(*args):
+def query(host, *args):
+    server = [f"--server={host}"] if host is not None else []
+    # Block RPC replies are already JSON and don't accept a --json flag.
+    flags = [] if args[:2] == ("block", "call") else ["--json"]
     return json.loads(subprocess.check_output(
-        [REX, *args, "--json"], stderr=subprocess.DEVNULL, timeout=0.6,
+        [REX, *server, *args, *flags], stderr=subprocess.DEVNULL, timeout=1,
     ))
 
 
-def focused_block(pid, query=query):
-    sessions = {
-        session
-        for client in query("client", "ls")["clients"]
-        if client.get("info", {}).get("kind") == "app"
-        and client.get("principal", {}).get("pid") == pid
-        and client.get("connection_state") == "connected"
-        for session in client.get("session_ids", [])
-        if SESSION.fullmatch(session)
-    }
-    # The public client listing has no selected-session field. Never guess.
-    if len(sessions) != 1:
+def selected_session():
+    return json.loads(subprocess.check_output(
+        ["/usr/bin/osascript", "-l", "JavaScript", "-e", SELECTED],
+        stderr=subprocess.DEVNULL, timeout=1,
+    ))
+
+
+def editing_record(records, now):
+    for record in records:
+        if (record.get("id"), record.get("app"), record.get("state")) != (
+            "pi-ime", "pi", "idle",
+        ):
+            continue
+        try:
+            updated = datetime.fromisoformat(record["updated_at"]).timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if -2 <= now - updated < 7:
+            return True
+    return False
+
+
+def focus(query=query, selected=selected_session, now=None):
+    identity, host = selected()
+    _, separator, session_id = identity.partition("/")
+    if not separator or not SESSION.fullmatch(session_id):
         return None
-    session = query("session", "inspect", next(iter(sessions)))
+    if host is not None and (not isinstance(host, str) or not host or ":" in host):
+        return None
+    session = query(host, "session", "inspect", session_id)
     for window in session["windows"]:
-        if window["window_id"] == session.get("active_window_id"):
-            block = window.get("focused_block_id")
-            return block if isinstance(block, str) and BLOCK.fullmatch(block) else None
+        if window["window_id"] != session.get("active_window_id"):
+            continue
+        block = window.get("focused_block_id")
+        if not isinstance(block, str) or not BLOCK.fullmatch(block):
+            return None
+        if host is None:
+            return f"{block} local"
+        records = query(host, "block", "call", "-b", block, "program_status")["records"]
+        current = now if now is not None else datetime.now(timezone.utc).timestamp()
+        return f"{block} {'editing' if editing_record(records, current) else 'abc'}"
     return None
 
 
 if __name__ == "__main__":
     try:
-        block = focused_block(int(sys.argv[1]))
-        if block:
-            print(block)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        result = focus()
+        if result:
+            print(result)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         sys.exit(1)

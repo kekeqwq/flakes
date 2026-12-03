@@ -108,6 +108,8 @@ assert(want(P.GHOSTTY, token, {}, {{pid=43, ghosttySurface='surface-a', editing=
 assert(P.piContext(token, {}, {fallback, tokenPi}, now) == tokenPi, 'exact PID preferred over fallback')
 local rexPi = {rexBlock='block:a1', pid=504, editing=true, updated=now}
 assert(P.managed(P.REX) and P.isTerminal(P.REX))
+assert(want(P.REX, {pane='block:b2', reporter='editing'}, {}, {}) == P.RIME)
+assert(want(P.REX, {pane='block:a1', reporter='abc'}, {}, {rexPi}) == P.ABC)
 assert(want(P.REX, {pane='block:a1'}, {client}, {rexPi}, nil, true) == P.RIME)
 assert(want(P.REX, {pane='block:b2'}, {client}, {rexPi}) == P.ABC)
 assert(want(P.REX, nil, {client}, {rexPi}) == P.ABC)

@@ -63,8 +63,7 @@ test("factory registers lifecycle without creating timers or files", () => {
   });
   assert.deepEqual([...events.keys()], ["session_start", "session_shutdown"]);
 });
-const terminals =
-  process.platform === "darwin" ? ["Ghostty", "Rex"] : ["Ghostty"];
+const terminals = ["Ghostty", "Rex"];
 for (const terminal of terminals)
   test(`${terminal} publishes exact identity, focus and shutdown lease`, () => {
     const rex = terminal === "Rex";
@@ -86,6 +85,8 @@ for (const terminal of terminals)
     let cleared = false;
     const events = new Map();
     const titles = [];
+    const status = [];
+    const stdout = process.stdout.write;
     let editor;
     const tui = { stop() {}, start() {} };
     const file = join(
@@ -94,6 +95,13 @@ for (const terminal of terminals)
       `${process.pid}.json`,
     );
     try {
+      process.stdout.write = function (chunk, ...args) {
+        if (typeof chunk === "string" && chunk.startsWith("\x1b]7501;")) {
+          status.push(chunk);
+          return true;
+        }
+        return stdout.call(this, chunk, ...args);
+      };
       process.env.HOME = home;
       delete process.env.TMUX;
       process.env.TMUX_PANE = "%inherited"; // Without TMUX this is not a tmux context.
@@ -146,6 +154,7 @@ for (const terminal of terminals)
       assert.equal(value().pid, process.pid);
       assert.equal(value().tmuxPane, null);
       assert.equal(value().editing, true);
+      if (rex) assert.equal(status.at(-1), "\x1b]7501;state=idle:id=pi-ime:app=pi\x07");
       assert.equal(
         titles.at(-1),
         rex ? undefined : `pi-ime:${process.pid}:surface-a`,
@@ -167,10 +176,13 @@ for (const terminal of terminals)
       timerCallback();
       assert.equal(value().editing, true);
       events.get("session_shutdown")();
+      if (rex) assert.equal(status.at(-1), "\x1b]7501;state=clear:id=pi-ime\x07");
+      else assert.deepEqual(status, []);
       assert.equal(existsSync(file), false);
       assert.equal(cleared, true);
     } finally {
       events.get("session_shutdown")?.();
+      process.stdout.write = stdout;
       for (const [key, value] of Object.entries(saved)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

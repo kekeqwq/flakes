@@ -21,6 +21,10 @@ in
 
   networking.hostName = "surface";
   networking.networkmanager.enable = true;
+
+  # This Surface kernel does not ship CONFIG_TUN. Rex only needs inbound
+  # SSH, which Tailscale's userspace network stack can forward without TUN.
+  services.tailscale.interfaceName = "userspace-networking";
   # First installation on NixOS 27.05; never bump on rebuild.
   system.stateVersion = "27.05";
 

@@ -26,8 +26,32 @@ let
     '';
     pythonImportsCheck = [ "execjs" ];
   };
+  pythonEnvironment = pkgs.python3.withPackages (
+    ps:
+    (with ps; [
+      idna
+      tldextract
+      pytest
+      httpx
+      jsonpath
+      jsonpath-ng
+      curl-cffi
+      beautifulsoup4
+      openpyxl
+      loguru
+      requests
+      pymongo
+      redis
+      pyexecjs
+      lxml
+      pyquery
+    ])
+    ++ config.my.pythonExtraPackages
+  );
 in
 {
+  my.pythonEnvironment = pythonEnvironment;
+
   nix = {
     # package = pkgs.nix;
     extraOptions = ''
@@ -91,28 +115,7 @@ in
     dua
     p7zip
     nodejs # JavaScript runtime for PyExecJS.
-    (python3.withPackages (
-      ps:
-      (with ps; [
-        idna
-        tldextract
-        pytest
-        httpx
-        jsonpath
-        jsonpath-ng
-        curl-cffi
-        beautifulsoup4
-        openpyxl
-        loguru
-        requests
-        pymongo
-        redis
-        pyexecjs
-        lxml
-        pyquery
-      ])
-      ++ config.my.pythonExtraPackages
-    ))
+    pythonEnvironment
     ty
     fd
     unzip

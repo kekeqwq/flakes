@@ -272,6 +272,11 @@ assert !(off.home-manager.users.keke.home.file ? ".local/share/emacs-rime-native
 assert c.my.desktop.niri.extraConfig == "" && c.my.desktop.niri.outputs == "";
 assert lib.any (p: (p.pname or "") == "pycharm") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pycharm") off.environment.systemPackages;
+assert lib.any (p: (p.name or "") == "pycharm-nix-python") c.environment.systemPackages;
+assert !lib.any (p: (p.name or "") == "pycharm-nix-python") off.environment.systemPackages;
+assert c.home-manager.users.keke.home.activation ? pycharmNixPython;
+assert !(off.home-manager.users.keke.home.activation ? pycharmNixPython);
+assert lib.any (p: p.outPath == c.my.pythonEnvironment.outPath) c.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "pikpaktui") c.environment.systemPackages;
 assert !lib.any (p: (p.pname or "") == "pikpaktui") off.environment.systemPackages;
 assert lib.any (p: (p.pname or "") == "dbgate") c.environment.systemPackages;

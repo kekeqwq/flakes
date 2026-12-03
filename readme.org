@@ -63,3 +63,16 @@ patch:
 
   darwin-rebuild switch --flake .#mba -L -v
 #+end_src
+
+* PyCharm 的 Nix Python
+本机 macOS / NixOS desktop 共用一份配置。PyCharm 的 =Nix Python= SDK
+使用 =/run/current-system/sw/bin/python3=；索引路径来自本次构建的 Python 环境。
+增加第三方库请改 =System/Common/pkgs.nix=，再更新系统，不在 IDE 里 pip install。
+
+更新系统前完全退出 PyCharm。激活时会重建 Python SDK 列表、设定新项目的默认
+解释器，并把 PyCharm 已记录的本地项目里的 Python SDK 引用切到 Nix。源文件、
+虚拟环境和其他项目设定不删除；改动前的 XML 存在 =~/.local/state/pycharm-nix-python/=
+（若设了 =XDG_STATE_HOME= 则用该目录）。若 IDE 正在运行，退出后执行
+=pycharm-nix-python=。对尚未登记的本地项目，也可在退出后显式运行
+=pycharm-nix-python ~/path/to/project=。这是 Nix 激活时的配置策略，不是
+禁止 IDE 手动更换解释器的权限锁。Windows 和远端 Ubuntu 不受影响。

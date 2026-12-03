@@ -46,6 +46,17 @@ export default function inputMethod(pi: ExtensionAPI) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let last = "";
   let publishTitle: (() => void) | undefined;
+  let rexBlock: string | undefined;
+  let rexEditing = false;
+
+  function publishRex(editing: boolean) {
+    if (!rexBlock || (!editing && !rexEditing)) return;
+    // Rex stores this bit on the originating terminal, including over SSH.
+    // Idle/clear avoids spinners or notifications; never send editor text.
+    const fields = editing ? "state=idle:id=pi-ime:app=pi" : "state=clear:id=pi-ime";
+    process.stdout.write(`\x1b]7501;${fields}\x07`);
+    rexEditing = editing;
+  }
   const directory = join(homedir(), ".local/state/input-method/pi");
   const file = join(directory, `${process.pid}.json`);
   const temporary = `${file}.tmp`;
@@ -65,6 +76,7 @@ export default function inputMethod(pi: ExtensionAPI) {
           )));
     if (!force && last === String(editing)) return;
     last = String(editing);
+    publishRex(editing);
     if (!tuiStopped && !suspended) publishTitle?.();
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -77,10 +89,7 @@ export default function inputMethod(pi: ExtensionAPI) {
           updated: Date.now() / 1000,
           weztermPane: process.env.WEZTERM_PANE ?? null,
           ghosttySurface: process.env.GHOSTTY_SURFACE_ID ?? null,
-          rexBlock:
-            process.platform === "darwin" && !process.env.TMUX
-              ? (process.env.REX_BLOCK ?? null)
-              : null,
+          rexBlock: rexBlock ?? null,
           tmuxPane: process.env.TMUX ? (process.env.TMUX_PANE ?? null) : null,
           socket: process.env.TMUX?.split(",")[0] ?? null,
         }),
@@ -97,6 +106,8 @@ export default function inputMethod(pi: ExtensionAPI) {
   }
   function cleanup() {
     enabled = false;
+    publishRex(false);
+    rexBlock = undefined;
     publishTitle = undefined;
     restoreTui?.();
     restoreTui = undefined;
@@ -115,6 +126,8 @@ export default function inputMethod(pi: ExtensionAPI) {
   }
 
   pi.on("session_start", (_event, ctx) => {
+    const block = process.env.REX_BLOCK;
+    const directRex = !process.env.TMUX && block && /^block:[0-9a-f-]+$/.test(block);
     if (
       (process.platform !== "darwin" && process.platform !== "linux") ||
       ctx.mode !== "tui" ||
@@ -122,7 +135,7 @@ export default function inputMethod(pi: ExtensionAPI) {
       (!process.env.WEZTERM_PANE &&
         !process.env.TMUX &&
         !process.env.GHOSTTY_SURFACE_ID &&
-        !(process.platform === "darwin" && process.env.REX_BLOCK))
+        !directRex)
     )
       return;
     if (enabled) {
@@ -130,6 +143,7 @@ export default function inputMethod(pi: ExtensionAPI) {
       cleanup();
     }
     enabled = true;
+    rexBlock = directRex ? block : undefined;
     suspended = false;
     last = "";
     const surface = process.env.GHOSTTY_SURFACE_ID;

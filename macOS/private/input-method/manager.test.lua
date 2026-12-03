@@ -8,7 +8,7 @@ local focusReads = 0
 local now, rexReply, rexPane = 1000, 0, 'block:a1'
 local systemAX, appAX = nil, nil
 local rexFocusEvent, observerStopped
-local rexEditing = true
+local rexEditing, rexReporter = true, 'local'
 local function ax(kind)
   return {attributeValue=function() return kind and {
     pid=function() return 4242 end,
@@ -39,7 +39,8 @@ package.preload['ime_policy'] = function() return {
   end,
   managed=function() return true end,
   desired=function(b, terminal)
-    if b=='com.superlogical.rex' and terminal and terminal.pane=='block:a1' and rexEditing then
+    if b=='com.superlogical.rex' and terminal and (terminal.reporter=='editing'
+        or (terminal.reporter=='local' and terminal.pane=='block:a1' and rexEditing)) then
       return 'im.rime.inputmethod.Squirrel.Hans', {pid=123}
     end
     if b=='com.mitchellh.ghostty' and windowTitle == 'direct Pi' then
@@ -82,7 +83,7 @@ hs = {
     if path=='@REX_FOCUS@' then
       local task=object()
       function task:start()
-        later(function() callback(rexReply, rexPane, '') end)
+        later(function() callback(rexReply, rexPane .. ' ' .. rexReporter, '') end)
         return self
       end
       return task
@@ -172,6 +173,12 @@ assert(source==want and #requests==rexRequests+4,
 rexReply=0; rexPane='block:b2'; rexFocusEvent(); drain()
 assert(source=='com.apple.keylayout.ABC' and #requests==rexRequests+5,
   'confirmed shell still switches after a long interruption')
+rexReporter='editing'; advance(0.4)
+assert(source==want, 'remote editing state changes even if the pane stays the same')
+rexReporter='abc'; advance(0.4); advance(0.9)
+assert(source=='com.apple.keylayout.ABC', 'remote editor exit returns the pane to ABC')
+source=want; advance(0.2)
+assert(source=='com.apple.keylayout.ABC', 'remote shell enforces ABC after manual source change')
 inputMethodManager.stop()
 assert(observerStopped, 'Rex AX observer must stop on reload')
 print('Hammerspoon actuator/native Ghostty API/Rex focus handoff: PASS')

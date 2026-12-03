@@ -125,6 +125,9 @@ function M.desired(bundle, terminal, clients, contexts, now, memories, prefixHel
   if bundle == M.REX then
     -- Rex owns the tab and split focus. Do not consult tmux or its prefix latch.
     if terminal and terminal.pane then
+      -- A remote pane uses its server's metadata, never Mac PID/lease files.
+      if terminal.reporter == 'editing' then return M.RIME end
+      if terminal.reporter == 'abc' then return M.ABC end
       for _, ctx in ipairs(contexts) do
         if ctx.rexBlock == terminal.pane and not ctx.tmuxPane
             and ctx.editing == true and fresh(ctx, now) then return M.RIME, ctx end

@@ -1,8 +1,25 @@
 {
   lib,
   pkgs,
+  inputs,
+  config,
   ...
 }:
+let
+  hasPyCharm = builtins.elem pkgs.stdenv.hostPlatform.system [
+    "aarch64-darwin"
+    "aarch64-linux"
+    "x86_64-linux"
+  ];
+  pycharmNixPython = pkgs.writeShellApplication {
+    name = "pycharm-nix-python";
+    runtimeInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.procps ];
+    text = ''
+      exec ${config.my.pythonEnvironment}/bin/python3 -I ${./pycharm-nix-python.py} \
+        --ide-version ${lib.escapeShellArg (lib.versions.majorMinor pkgs.jetbrains.pycharm.version)} "$@"
+    '';
+  };
+in
 {
   # GUI/tools used on both macOS and NixOS. Import this from both hosts.
   # Do not also list these in environment.systemPackages: on Darwin that
@@ -13,6 +30,13 @@
     stop-screensaver=yes
   '';
 
+  # JetBrains must be closed when editing its writable application settings.
+  myuser.hm.home.activation.pycharmNixPython = lib.mkIf hasPyCharm (
+    inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${pycharmNixPython}/bin/pycharm-nix-python
+    ''
+  );
+
   environment.systemPackages =
     with pkgs;
     [
@@ -21,11 +45,10 @@
       pikpaktui
       scrcpy
     ]
-    ++ lib.optionals (builtins.elem stdenv.hostPlatform.system [
-      "aarch64-darwin"
-      "aarch64-linux"
-      "x86_64-linux"
-    ]) [ jetbrains.pycharm ]
+    ++ lib.optionals hasPyCharm [
+      jetbrains.pycharm
+      pycharmNixPython
+    ]
     # Match SpotX-Nix's supported platforms exactly. In particular, ARM Linux
     # must not evaluate the Spotify package or pull it into the system closure.
     ++

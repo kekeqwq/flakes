@@ -158,18 +158,23 @@ local function rexRecord()
         clearRex(); return
       end
       if code ~= 0 then
-        -- One slow/failed query must not erase a recent verified block. Its
-        -- timestamp is not renewed, so sustained failure still falls to ABC.
+        -- Do not turn a transport/Automation failure into a shell report.
+        -- The snapshot expires; the existing input source is left alone.
         rexFocusReason = 'query-failed'
         return
       end
       if currentKind ~= 'terminal' then return end
-      local pane = output:match('^(block:[0-9a-f%-]+)%s*$')
-      rexFocusReason = pane and 'focused-block' or 'no-focused-block'
-      local previous = rexFocus and rexFocus.pane
-      rexFocus = {window=window, pid=pid, pane=pane, updated=hs.timer.secondsSinceEpoch()}
-      if previous ~= pane and schedule then schedule() end
-    end, {tostring(pid)})
+      local pane, reporter = output:match('^(block:[0-9a-f%-]+) (%a+)%s*$')
+      if reporter ~= 'local' and reporter ~= 'editing' and reporter ~= 'abc' then
+        rexFocusReason = 'no-focused-block'
+        rexFocus = nil
+        return
+      end
+      rexFocusReason = 'focused-block'
+      local changed = not rexFocus or rexFocus.pane ~= pane or rexFocus.reporter ~= reporter
+      rexFocus = {window=window, pid=pid, pane=pane, reporter=reporter, updated=hs.timer.secondsSinceEpoch()}
+      if changed and schedule then schedule() end
+    end, {})
     if task then
       task:setEnvironment({HOME=os.getenv('HOME'), USER=os.getenv('USER'),
         TMPDIR=os.getenv('TMPDIR'), PATH='/usr/bin:/bin:/usr/sbin:/sbin'})

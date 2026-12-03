@@ -9,6 +9,12 @@ with lib;
 {
   options.my.desktop.enable = mkEnableOption "the shared graphical desktop (in addition to the terminal environment)";
 
+  options.my.pythonEnvironment = mkOption {
+    type = types.package;
+    internal = true;
+    description = "The shared Nix Python interpreter and its installed packages.";
+  };
+
   options.my.pythonExtraPackages = mkOption {
     type = types.listOf types.package;
     default = [ ];
