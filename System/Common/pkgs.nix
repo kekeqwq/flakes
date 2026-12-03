@@ -113,7 +113,6 @@ in
       ])
       ++ config.my.pythonExtraPackages
     ))
-    basedpyright
     ty
     fd
     unzip
