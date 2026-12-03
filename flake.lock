@@ -403,6 +403,23 @@
         "type": "github"
       }
     },
+    "rex": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796278436,
+        "narHash": "sha256-vdex/M+BujaVELD9KM0VT02Ul5LJFj3XjdxAeHmQFmM=",
+        "type": "tarball",
+        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.0-snapshot.2912.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://pkgs.superlogical.com/rex/nix/snapshot.tar.gz"
+      }
+    },
     "root": {
       "inputs": {
         "chinese-fonts-overlay": "chinese-fonts-overlay",
@@ -414,6 +431,7 @@
         "nix-homebrew": "nix-homebrew",
         "nixpkgs": "nixpkgs_3",
         "pi": "pi",
+        "rex": "rex",
         "spotx-nix": "spotx-nix",
         "surface": "surface",
         "treefmt-nix": "treefmt-nix_3"
@@ -422,11 +440,11 @@
     "spotx-bash": {
       "flake": false,
       "locked": {
-        "lastModified": 1796171938,
-        "narHash": "sha256-gy9bku9oqc9pzUDwbrK7HjCj1I2hQyIseLYgwtwwo/8=",
+        "lastModified": 1796248123,
+        "narHash": "sha256-DCVCYS0V46gTAjGgL6y8ikXbDDD1rzcQapTmxJFZqrM=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Bash",
-        "rev": "3d3c073df0035c2b89c5a4d1c295d9e21eac76f9",
+        "rev": "a001483851a97773fe0b766e1ba6ef74945a2e16",
         "type": "github"
       },
       "original": {
@@ -444,11 +462,11 @@
         "spotx-bash": "spotx-bash"
       },
       "locked": {
-        "lastModified": 1796178939,
-        "narHash": "sha256-3hSNwR/pFoPwZLbWAwyBIhbsqIA3qUm9T0nJzOV6sQA=",
+        "lastModified": 1796282740,
+        "narHash": "sha256-3rUAvkgnPv5Mu+BzFvan7nSw2P7FIZTs3Vx0SyH6oQM=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
-        "rev": "45f472eb772bcc3358fd5c215a172c2ffa56bdde",
+        "rev": "94b5aa9a21f8127415c82ac7906a30694c5a6c92",
         "type": "github"
       },
       "original": {

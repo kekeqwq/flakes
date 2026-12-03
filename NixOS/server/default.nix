@@ -4,6 +4,7 @@
     ../../System/Common
     ./sys.nix
     ./services.nix
+    ./rex.nix
     ./qbittorrent.nix
     ./luks.nix
     ./security-keys.nix
@@ -32,7 +33,7 @@
   # other portable terminal tools come from System/Common above.
   myuser.users = {
     isNormalUser = true;
-    # Start the per-user Emacs service at boot, even before a GUI login.
+    # Start the per-user Emacs and Rex services before login.
     linger = true;
     extraGroups = [ "wheel" ];
   };

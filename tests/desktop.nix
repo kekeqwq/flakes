@@ -165,6 +165,22 @@ assert off.home-manager.users.keke.programs.emacs.enable;
 assert c.home-manager.users.keke.services.emacs.enable;
 assert off.home-manager.users.keke.services.emacs.enable;
 assert c.users.users.keke.linger && off.users.users.keke.linger;
+assert lib.all
+  (
+    cfg:
+    let
+      hm = cfg.home-manager.users.keke;
+    in
+    hm.services.rex.enable
+    && !hm.services.rex.allowAnonymous
+    && hm.services.rex.extraListen == [ ]
+    && !hm.services.rex.tailscale.enable
+    && hm.systemd.user.services.rex.Install.WantedBy == [ "default.target" ]
+  )
+  [
+    c
+    off
+  ];
 assert c.home-manager.users.keke.services.emacs.startWithUserSession == true;
 assert off.home-manager.users.keke.services.emacs.startWithUserSession == true;
 assert c.home-manager.users.keke.services.emacs.client.enable;
