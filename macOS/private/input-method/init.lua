@@ -177,7 +177,9 @@ local function rexRecord()
     rexTask = task
     if not task or not task:start() then rexTask = nil end
   end
-  return rexFocus and now - rexFocus.updated < REX_SNAPSHOT_MAX_AGE and rexFocus or nil
+  if rexFocus and now - rexFocus.updated < REX_SNAPSHOT_MAX_AGE then return rexFocus end
+  if rexFocusReason == 'focused-block' then rexFocusReason = 'snapshot-expired' end
+  return nil
 end
 local function terminalRecord(bundle)
   if policy.REX and bundle == policy.REX then return rexRecord() end
@@ -244,15 +246,24 @@ local function desired()
       rexChinese, rexDowngradeAt = {pane=pane, window=terminal.window, context=context}, nil
     elseif rexChinese then
       local window = hs.window.focusedWindow()
+      local sameWindow = not window or window:id() == rexChinese.window
+      -- Missing metadata is not evidence that the user left Pi. Keep the
+      -- current source without issuing any selector request. Polling and the
+      -- AX watcher still resolve the next real tab/pane change.
+      if not pane and sameWindow and rexFocusReason ~= 'nonterminal' then
+        rexDowngradeAt = nil
+        return nil
+      end
       -- A different confirmed pane/window is immediate. On the same pane,
       -- absorb short editor/AX gaps rather than cancelling CJK preedit.
-      if (not pane or pane == rexChinese.pane) and (not window or window:id() == rexChinese.window) then
+      if (not pane or pane == rexChinese.pane) and sameWindow then
         rexDowngradeAt = rexDowngradeAt or now
         if now - rexDowngradeAt < 0.8 then return policy.RIME, rexChinese.context end
       end
       note('rex-abc', pane and 'pi-not-editing-or-different-pane' or (rexFocusReason or 'unresolved'))
       rexChinese, rexDowngradeAt = nil, nil
     end
+    if not pane and rexFocusReason ~= 'nonterminal' then return nil end
     return want, context
   end
   return policy.desired(bundle, terminalRecord(bundle),
