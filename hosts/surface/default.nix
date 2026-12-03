@@ -49,6 +49,8 @@ in
       enable = true;
       # Temporary failure-only diagnostics for the closed-lid wake test.
       a1Diagnostic = true;
+      # Test the controller's SLEEP/ON path instead of a cold A1 attach.
+      retainAcrossSuspend = true;
     };
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
