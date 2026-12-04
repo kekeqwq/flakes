@@ -183,8 +183,8 @@ def configure_project(path):
         update(module, "module", set_module_sdk)
 
 
-def pycharm_running():
-    processes = subprocess.check_output(["ps", "-ax", "-o", "command="], text=True)
+def pycharm_running(ps):
+    processes = subprocess.check_output([ps, "-ax", "-o", "command="], text=True)
     return any(
         re.match(r"^\s*(?:\S*/)?(?:pycharm(?:64)?(?:\.sh)?)(?:\s|$)", line)
         or re.search(
@@ -198,13 +198,16 @@ def pycharm_running():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ide-version", required=True)
+    parser.add_argument("--ps", type=Path, required=True)
     parser.add_argument(
         "projects", nargs="*", help="additional local project directories to configure"
     )
     args = parser.parse_args()
     if not re.fullmatch(r"\d{4}\.\d+", args.ide_version):
         parser.error("expected PyCharm major.minor version")
-    if pycharm_running():
+    if not args.ps.is_absolute():
+        parser.error("expected an absolute ps path")
+    if pycharm_running(args.ps):
         print(
             "PyCharm is running; quit it and run pycharm-nix-python to apply the Nix SDK."
         )

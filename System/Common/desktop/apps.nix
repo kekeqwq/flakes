@@ -11,11 +11,12 @@ let
     "aarch64-linux"
     "x86_64-linux"
   ];
+  ps = if pkgs.stdenv.hostPlatform.isDarwin then "/bin/ps" else "${pkgs.procps}/bin/ps";
   pycharmNixPython = pkgs.writeShellApplication {
     name = "pycharm-nix-python";
-    runtimeInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.procps ];
     text = ''
       exec ${config.my.pythonEnvironment}/bin/python3 -I ${./pycharm-nix-python.py} \
+        --ps ${lib.escapeShellArg ps} \
         --ide-version ${lib.escapeShellArg (lib.versions.majorMinor pkgs.jetbrains.pycharm.version)} "$@"
     '';
   };
