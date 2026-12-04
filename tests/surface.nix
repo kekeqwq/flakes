@@ -54,6 +54,9 @@ assert builtins.elem "dev-mapper-cryptroot.device"
 assert builtins.elem "dev-mapper-cryptroot.device"
   cfg.boot.initrd.systemd.services.zfs-import-surfacepool.after;
 assert cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".overrideStrategy == "asDropin";
+assert cfg.boot.initrd.luks.devices.cryptroot.timeout == null;
+assert
+  cfg.boot.initrd.systemd.services."systemd-cryptsetup@cryptroot".overrideStrategy == "asDropin";
 assert lib.hasInfix "JobTimeoutSec=infinity"
   cfg.boot.initrd.systemd.units."dev-mapper-cryptroot.device".text;
 assert builtins.elem "default.target" holder.wantedBy;
@@ -190,6 +193,7 @@ assert builtins.all (p: lib.meta.availableOn surface.pkgs.stdenv.hostPlatform p)
 assert builtins.isString cfg.system.build.toplevel.drvPath;
 assert builtins.isString cfg.system.build.uki.drvPath;
 pkgs.runCommand "surface-formal-desktop-boundaries" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+  bash ${./surface-cryptroot-attach.sh} ${../hosts/surface/cryptroot-attach.sh}
   python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
   touch "$out"
 ''

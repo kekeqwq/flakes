@@ -13,6 +13,8 @@
 
 没有 LVM、swap 或磁盘休眠。保留 Plymouth、FIDO2 一次触摸（无 PIN）与独立恢复口令；PAM key 不代替磁盘登记。没有 Key 时保留 10 秒设备枚举窗口，之后可输恢复口令；ZFS 导入在 mapper 出现前不开始，也不会因这段等待而提前耗尽导入重试。LUKS initrd 仍保留 NixOS 用于安装 device-mapper 规则的工具。Key 优先插已实测可预插解锁的下口 `a600000.usb`。
 
+**错过开机触摸（待实机验收）。** 10 秒是找设备，不是等手指。Gen 15 的 cryptsetup 服务和 mapper 本已无限等待。systemd 262.2 的 `libfido2-util.c` 可把 Key 的 `FIDO_ERR_ACTION_TIMEOUT` 返回为 `-ENOSTR`；`cryptsetup.c` 的普通重试循环只在 `-EAGAIN` 时进入下一种凭据。没有那次强制关机前的 initrd 日志，不能断言就是这条路径。Surface 的 `cryptroot-attach.sh` 保留正常解锁；若原生命令报错退出，在**同一个启动任务**内再调用一次不探测 token 的原生 LUKS 解锁。此时请在 Plymouth 输入独立恢复口令（不是登录密码），不限等待时间，输错可重输；不必再摸 Key，也不改变磁盘槽。若是坏盘/坏头仍会报错，不重启循环。如果已卡在恢复口令界面而非触摸提示，这个候选不能证明解决了显示或键盘问题。
+
 | ZFS dataset        | 属性                                                        | 由谁挂载         |
 | ------------------ | ----------------------------------------------------------- | ---------------- |
 | `surfacepool`      | `mountpoint=none,canmount=off,compression=zstd-9,atime=off` | 不挂载           |
