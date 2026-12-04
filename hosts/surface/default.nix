@@ -51,10 +51,10 @@ in
     # Keep the native touch stack on whichever daily kernel is selected.
     touchscreen.native = {
       enable = true;
-      # Temporary failure-only diagnostics for the closed-lid wake test.
+      # Keep the Gen 11 PM policy; change only recovery after a missed A1 reply.
       a1Diagnostic = true;
-      # Test the controller's SLEEP/ON path instead of a cold A1 attach.
       retainAcrossSuspend = true;
+      panelRecovery = true;
     };
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
