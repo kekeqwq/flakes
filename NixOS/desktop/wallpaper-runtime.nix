@@ -48,7 +48,9 @@ let
     unset KEKE_LOCK_SLIDE_HELPER KEKE_LOCK_SLIDE_MODE
     if [ "$image" = ${lib.escapeShellArg current} ] &&
        mode=$(${select} mode "$snapshot" ${lib.escapeShellArg sourceState} 2>/dev/null); then
-      export KEKE_LOCK_SLIDE_HELPER=${slideHelper} KEKE_LOCK_SLIDE_MODE="$mode"
+      case "$mode" in
+        random|sfw) export KEKE_LOCK_SLIDE_HELPER=${slideHelper} KEKE_LOCK_SLIDE_MODE="$mode" ;;
+      esac
     fi
   '';
   # Only a single root-staged, normalized PNG enters the extra initrd. Keep
@@ -77,7 +79,12 @@ let
       pkgs.util-linux
     ];
     text = ''
-      [ "$#" -eq 1 ] && [ "$EUID" -eq 0 ] || exit 2
+      [ "$#" -ge 1 ] && [ "$EUID" -eq 0 ] || exit 2
+      case "$1" in
+        choices) [ "$#" -eq 2 ] || exit 2 ;;
+        seed|default|random|sfw|delete) [ "$#" -eq 1 ] || exit 2 ;;
+        *) exit 2 ;;
+      esac
       if [ "$1" != seed ]; then
         # Printed only after sudo's own authentication has already succeeded.
         printf '%s\n' '[keke-sudo-authorized]' >&2
@@ -92,12 +99,15 @@ let
       image="$work/wallpaper.png"
       metadata="$work/source"
 
-      pick() {
+      select_image() {
         # Decode as the desktop user. The shell opens the packet and old
         # metadata before runuser; the user cannot access the staging dir.
-        (ulimit -f 131080; timeout 30 ${asUser} ${select} pick \
-          ${lib.escapeShellArg home} ${lib.escapeShellArg "${default}"} ${lib.escapeShellArg current} "$1" 9>&-) > "$work/packet" || return
+        (ulimit -f 131136; timeout 30 ${asUser} ${select} "$@" 9>&-) > "$work/packet" || return
         ${select} unpack "$work/packet" "$image" "$metadata"
+      }
+
+      pick() {
+        select_image pick ${lib.escapeShellArg home} ${lib.escapeShellArg "${default}"} ${lib.escapeShellArg current} "$1"
       }
 
       install_image() {
@@ -128,12 +138,17 @@ let
           fi
           install_image "$1"
           ;;
+        choices)
+          # Bad, unreadable or vanished selections leave everything untouched.
+          select_image choose-file "$2" < /dev/null
+          install_image choices
+          ;;
         delete)
           if [ ! -s ${lib.escapeShellArg sourceState} ]; then
             echo 'No tracked wallpaper source to delete.' >&2
             exit 3
           fi
-          ${select} require-current ${lib.escapeShellArg current} ${lib.escapeShellArg sourceState}
+          ${select} require-deletable ${lib.escapeShellArg current} ${lib.escapeShellArg sourceState}
           cp -- ${lib.escapeShellArg sourceState} "$work/previous"
           pick delete < "$work/previous"
           install_image delete
@@ -153,14 +168,16 @@ let
     set -eu
     case "''${1:-}" in
       status)
+        [ "$#" -eq 1 ] || exit 2
         ${select} mode ${lib.escapeShellArg current} ${lib.escapeShellArg sourceState} 2>/dev/null || printf 'default\n'
         exit 0
         ;;
-      random|sfw|default|delete) ;;
+      choices) [ "$#" -eq 2 ] || exit 2 ;;
+      random|sfw|default|delete) [ "$#" -eq 1 ] || exit 2 ;;
       *) exit 2 ;;
     esac
     rc=0
-    /run/wrappers/bin/sudo -k -S -p '[keke-sudo-password]' -- ${lib.getExe rotate} "$1" || rc=$?
+    /run/wrappers/bin/sudo -k -S -p '[keke-sudo-password]' -- ${lib.getExe rotate} "$@" || rc=$?
     # Exit 5 means the image switched, but removing the previous file failed.
     if [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]; then ${refresh}; fi
     exit "$rc"

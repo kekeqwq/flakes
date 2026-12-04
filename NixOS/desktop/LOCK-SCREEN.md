@@ -40,11 +40,16 @@ it does not request idle suspend. Logind ignores long presses and the separate
 sleep/hibernate keys; this does not prevent a firmware-enforced hard power-off
 or override a session holding a low-level logind inhibitor.
 
-The Control Center offers Default, Random (`~/Downloads/Wallpapers`), and
-SFW Random (`~/Downloads/SFWWallpapers`). Random selection and deletion
-operate only in the recorded source directory. A persistent wallpaper change
-with an unavailable source uses the built-in image, never the other pool.
-Desktop, Plymouth, and the start of every lock use the selected image.
+The Control Center's **Wallpaper** tab offers Default, Random
+(`~/Downloads/Wallpapers`), SFW Random (`~/Downloads/SFWWallpapers`), and
+**Choices Mode**. Choices Mode opens a file chooser for one local image.
+It records the exact selected path and stages the usual normalized PNG;
+no directory is scanned and no file is ever deleted by this mode. Cancelling
+or selecting an unreadable/invalid image leaves the existing selection alone.
+The staged snapshot remains usable if the source is later moved or deleted.
+Random selection and deletion operate only in the recorded source directory.
+An unavailable random pool falls back to the built-in image, never the other
+pool. Desktop, Plymouth, and the start of every lock use the selected image.
 
 In either random mode, the same secure swaylock draws a temporary background
 from that mode alone, starting eight seconds after the compositor confirms the
@@ -52,8 +57,8 @@ lock and then every eight seconds while at least three valid images exist.
 If there is no suitable next frame, keep the image already on the screen;
 the slideshow itself has no fallback. The decoder runs without Wayland, authentication or singleton-lock file
 descriptors. Temporary frames stay in memory and are discarded on unlock;
-they never modify the desktop selection or Plymouth archive. Default mode
-never starts the slideshow. On Denali, the EFI stub supplies the current boot
+they never modify the desktop selection or Plymouth archive. Default and
+Choices Mode never start the slideshow. On Denali, the EFI stub supplies the current boot
 wallpaper from `loader/credentials/keke-wallpaper.png.cred` on the ESP;
 Plymouth prefers this fresh image to any image embedded in that UKI.
 As before, deliberately selected Plymouth wallpaper is visible before disk

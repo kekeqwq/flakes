@@ -43,6 +43,18 @@
     confirm = false;
   }
   {
+    id = "wallpaper-choices";
+    label = "Choices Mode…";
+    icon = "󰉋";
+    argv = [
+      "${wallpaper.ctl}/bin/wallpaper-ctl"
+      "choices"
+    ];
+    auth = "sudo";
+    pick_image = true;
+    confirm = false;
+  }
+  {
     id = "wallpaper-delete";
     label = "Delete Wallpaper";
     icon = "󰩺";

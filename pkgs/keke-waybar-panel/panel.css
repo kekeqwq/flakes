@@ -89,6 +89,19 @@ button.keke-device:hover {
   background-color: #45475a;
 }
 
+.keke-card .keke-tabs button {
+  background-color: #313244;
+  color: #cdd6f4;
+  border: 1px solid #45475a;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.keke-card .keke-tabs button:hover {
+  background-color: #45475a;
+}
+
+.keke-card .keke-tabs button:checked,
 button.keke-action.suggested,
 button.keke-action.appearance-selected,
 button.keke-action.appearance-selected:hover,
@@ -101,7 +114,13 @@ button.keke-action.appearance-selected:focus,
   font-weight: 700;
 }
 
+button.keke-action:disabled {
+  color: #a6adc8;
+  opacity: 0.56;
+}
+
 /* Distinguish keyboard focus on an already selected button. */
+.keke-card .keke-tabs button:checked:focus,
 .keke-card button.appearance-selected:focus,
 .keke-card button.calendar-day.selected:focus {
   outline-color: @panel_on_accent;

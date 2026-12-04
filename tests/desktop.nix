@@ -100,6 +100,7 @@ assert (
     "wallpaper-random"
     "wallpaper-sfw"
     "wallpaper-default"
+    "wallpaper-choices"
     "wallpaper-delete"
   ]
   && lib.all (a: a.auth == "sudo" && lib.length a.argv == 2) wallpapers
@@ -108,6 +109,8 @@ assert (
   && delete.confirm
   && delete.confirm_message != null
   && (byId "wallpaper-default").confirm == false
+  && (byId "wallpaper-choices").pick_image
+  && !(byId "wallpaper-choices").confirm
 );
 assert c.my.desktop.controlCenter.extraActions == [ ];
 assert !(off.home-manager.users.keke.xdg.configFile ? "keke-waybar-panel/actions.json");

@@ -594,11 +594,12 @@ class Clock(Gtk.Box):
 
 
 class Control(Gtk.Box):
-    def __init__(self, close, reflow):
+    def __init__(self, close, reflow, choose_file):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        from actions import load_actions
+        from actions import action_tab, load_actions
         self.close_panel = close
         self.reflow = reflow
+        self.choose_file = choose_file
         path = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
                             "keke-waybar-panel", "actions.json")
         spec = load_actions(path)
@@ -611,17 +612,28 @@ class Control(Gtk.Box):
         self.stack.set_hhomogeneous(True)
         self.stack.set_vhomogeneous(False)
         self.pack_start(self.stack, True, True, 0)
-        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.tabs = Gtk.Stack(hhomogeneous=True, vhomogeneous=False)
+        switcher = Gtk.StackSwitcher(stack=self.tabs, homogeneous=True)
+        switcher.get_style_context().add_class("keke-tabs")
+        menu.pack_start(switcher, False, False, 0)
+        menu.pack_start(self.tabs, True, True, 0)
+        pages = {}
+        for name, label in (("wallpaper", "Wallpaper"), ("theme", "Theme"), ("system", "System")):
+            pages[name] = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            self.tabs.add_titled(pages[name], name, label)
+        self.tabs.connect("notify::visible-child", lambda *_: self.reflow())
         self.stateful = []
         self.wallpaper_modes = {}
         self.wallpaper_ctl = None
+        self.wallpaper_mode = "default"
         self.appearance_ctl = spec.get("appearance")
         self.appearance_buttons = {}
         self.appearance_monitor = None
         self.appearance_pending = False
         if isinstance(self.appearance_ctl, str) and os.path.isabs(self.appearance_ctl):
             self.appearance_label = Gtk.Label(xalign=0, wrap=True)
-            menu.pack_start(self.appearance_label, False, False, 0)
+            pages["theme"].pack_start(self.appearance_label, False, False, 0)
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
             for mode, label in (("light", "Light"), ("dark", "Dark"), ("auto", "Auto")):
                 button = Gtk.Button(label=label)
@@ -630,26 +642,27 @@ class Control(Gtk.Box):
                 button.connect("clicked", lambda _button, value=mode: self.set_appearance(value))
                 row.pack_start(button, True, True, 0)
                 self.appearance_buttons[mode] = button
-            menu.pack_start(row, False, False, 0)
+            pages["theme"].pack_start(row, False, False, 0)
             self.refresh_appearance()
             self.appearance_monitor = watch_appearance(self.refresh_appearance)
             self.connect("destroy", lambda *_: self.appearance_monitor.cancel() if self.appearance_monitor else None)
         for section in ("common", "private"):
             if section == "private" and spec[section]:
-                menu.pack_start(Gtk.Separator(), False, False, 6)
-                menu.pack_start(Gtk.Label(label="Device", xalign=0), False, False, 0)
+                pages["system"].pack_start(Gtk.Separator(), False, False, 6)
+                pages["system"].pack_start(Gtk.Label(label="Device", xalign=0), False, False, 0)
             for item in spec[section]:
+                tab = action_tab(section, item)
                 button = Gtk.Button(label=f"{item.get('icon', '')}  {item['label']}")
                 button.get_style_context().add_class("keke-action")
                 button.connect("clicked", lambda _button, action=item: self.select(action))
-                if item.get("requires_nonempty_file"):
+                if item.get("requires_nonempty_file") or item["id"] == "wallpaper-delete":
                     self.stateful.append((button, item))
-                if section == "common" and item["id"] in {
-                    "wallpaper-default", "wallpaper-random", "wallpaper-sfw",
+                if tab == "wallpaper" and item["id"] in {
+                    "wallpaper-default", "wallpaper-random", "wallpaper-sfw", "wallpaper-choices",
                 }:
                     self.wallpaper_modes[item["id"].removeprefix("wallpaper-")] = button
                     self.wallpaper_ctl = item["argv"][0]
-                menu.pack_start(button, False, False, 0)
+                pages[tab].pack_start(button, False, False, 0)
         self.stack.add_named(menu, "menu")
         confirmation = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.question = Gtk.Label(xalign=0, wrap=True)
@@ -756,13 +769,20 @@ class Control(Gtk.Box):
             return False
 
     def refresh_state(self, *_):
+        from actions import action_available
+        if self.stack.get_visible_child_name() != "menu":
+            return
+        if self.wallpaper_ctl:
+            self.wallpaper_mode = run(self.wallpaper_ctl, "status").strip()
         for button, item in self.stateful:
-            button.set_sensitive(self.state_ready(item["requires_nonempty_file"]))
-        if self.wallpaper_ctl and self.stack.get_visible_child_name() == "menu":
-            mode = run(self.wallpaper_ctl, "status").strip()
+            button.set_sensitive(action_available(item, self.state_ready, self.wallpaper_mode))
+            if item["id"] == "wallpaper-delete":
+                button.set_tooltip_text("Choices Mode protects the selected file"
+                                        if self.wallpaper_mode == "choices" else None)
+        if self.wallpaper_ctl:
             for name, button in self.wallpaper_modes.items():
                 style = button.get_style_context()
-                if name == mode:
+                if name == self.wallpaper_mode:
                     style.add_class("suggested")
                     button.set_tooltip_text("Current wallpaper mode")
                 else:
@@ -770,9 +790,17 @@ class Control(Gtk.Box):
                     button.set_tooltip_text(None)
 
     def select(self, action):
-        path = action.get("requires_nonempty_file")
-        if path and not self.state_ready(path):
+        from actions import action_available
+        if action.get("requires_nonempty_file") or action["id"] == "wallpaper-delete":
             self.refresh_state()
+        if not action_available(action, self.state_ready, self.wallpaper_mode):
+            return
+        if action.get("pick_image"):
+            path = self.choose_file()
+            if path:
+                self.execute({**action, "argv": [*action["argv"], path]})
+            else:
+                self.refresh_state()
             return
         if not action["confirm"]:
             self.execute(action)
@@ -961,6 +989,35 @@ class PanelGroup:
             self.activate(panel, panel.get_allocated_width() - MARGIN)
         return False
 
+    def choose_file(self):
+        dialog = Gtk.FileChooserDialog(title="Choices Mode · Choose a wallpaper", action=Gtk.FileChooserAction.OPEN)
+        dialog.set_modal(True)
+        dialog.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Open", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        dialog.set_local_only(True)
+        dialog.set_select_multiple(False)
+        images = Gtk.FileFilter()
+        images.set_name("Images")
+        for subtype in ("png", "jpeg", "webp", "avif", "bmp", "tiff", "gif"):
+            images.add_mime_type(f"image/{subtype}")
+        dialog.add_filter(images)
+        note = Gtk.Label(label="This fixed wallpaper also appears before disk unlock. Choose a non-private image.",
+                         wrap=True, xalign=0)
+        note.show()
+        dialog.set_extra_widget(note)
+        # A regular GTK dialog cannot receive input through the full-output
+        # layer-shell overlay. Hide that overlay until the chooser has closed.
+        visible = [panel for panel in self.panels if panel.get_visible()]
+        for panel in visible:
+            panel.hide()
+        try:
+            dialog.present()
+            return dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
+        finally:
+            dialog.destroy()
+            for panel in visible:
+                panel.show()
+
     def close(self):
         for panel in self.panels:
             if isinstance(panel.page, Control):
@@ -1018,7 +1075,7 @@ class Panel(Gtk.Window):
         card.connect("draw", self.paint_card)
         # Clicks inside the card must not dismiss it.
         card.connect("button-press-event", lambda *_: True)
-        page = Control(group.close, self.queue_reflow) if section == "control" else {
+        page = Control(group.close, self.queue_reflow, group.choose_file) if section == "control" else {
             "brightness": Brightness,
             "audio": Audio,
             "network": Network,

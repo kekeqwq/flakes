@@ -151,13 +151,15 @@ runtime dependencies before the VM test.
 ## Control Center
 
 The rightmost Waybar NixOS icon opens the existing monitor-local popup system.
-Common lock/restart/poweroff actions are defined once in `control-center.nix`.
-Hosts append argv-based actions via `my.desktop.controlCenter.extraActions`;
-no hostname, Jovian import or reverse read of a host file exists in the shared
-UI. Deck alone adds `steamosctl switch-to-game-mode`, delegating session memory
-and switching to its existing Jovian manager. Restart, poweroff and session
-switch require an inline confirmation; lock is immediate. Outside click and
-Escape dismiss without executing. Nothing calls sudo or a shell command string.
+**Wallpaper** groups Default, Random, SFW Random, Choices Mode and source
+removal. **Theme** groups Light, Dark and Auto. **System** groups lock,
+restart, poweroff and any device actions. Hosts append argv-based actions via
+`my.desktop.controlCenter.extraActions`; no hostname or Jovian dependency
+exists in the shared UI. Deck adds `steamosctl switch-to-game-mode` under
+System. Restart, poweroff and session switch require inline confirmation;
+lock is immediate. Wallpaper mutations use the existing inline sudo flow.
+The Choices Mode file picker passes a single local path as an argument,
+not a shell command. Outside click and Escape dismiss the popup.
 
 ## Graphical boot
 

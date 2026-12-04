@@ -40,6 +40,21 @@ with tempfile.TemporaryDirectory() as directory:
     }
     path.write_text(json.dumps({"common": [valid], "private": []}))
     assert a.load_actions(path)["common"] == [valid]
+    choices = {"id": "wallpaper-choices", "label": "Choices Mode…",
+               "argv": ["wallpaper-ctl", "choices"], "pick_image": True,
+               "auth": "sudo", "confirm": False}
+    path.write_text(json.dumps({"common": [choices], "private": []}))
+    assert a.load_actions(path)["common"] == [choices]
+    assert a.action_tab("common", choices) == "wallpaper"
+    assert a.action_tab("common", action) == "system"
+    assert a.action_tab("private", {"id": "steam"}) == "system"
+    assert a.action_tab("private", choices) == "system"
+    for mode in ("default", "choices", "", "invalid"):
+        assert not a.action_available(valid, lambda _: True, mode)
+    for mode in ("random", "sfw"):
+        assert a.action_available(valid, lambda _: True, mode)
+        assert not a.action_available(valid, lambda _: False, mode)
+    assert a.action_available(choices, lambda _: False, "choices")
 events = []
 a.execute_action(action, lambda: events.append("closed"), lambda *argv: events.append(argv))
 assert events == ["closed", ("screen-lock",)]

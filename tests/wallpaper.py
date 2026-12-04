@@ -98,6 +98,31 @@ with tempfile.TemporaryDirectory() as directory:
     unpack(packet, image, metadata)
     assert not metadata.read_bytes()
 
+    # Choices neither inspects either pool nor changes the original. Store the
+    # exact absolute path, not a random-mode basename or deletion identity.
+    picked_path = home / 'outside both pools — one\nphoto.PNG'
+    Image.new('RGB', (4, 4), 'purple').save(picked_path)
+    chosen, choice = api['choose_file'](str(picked_path))
+    assert choice == {'mode': 'choices', 'path': str(picked_path)}
+    assert api['choose_file'](str(picked_path)) == (chosen, choice)
+    assert slide(home, 'choices', picked) is None
+    with packet.open('wb') as stream:
+        api['write_record'](stream, choice)
+        stream.write(chosen)
+    unpack(packet, image, metadata)
+    assert require_current(image, metadata) == choice
+    assert image.read_bytes() == chosen
+    fails(api['deletable'], require_current(image, metadata))
+    fails(check_source, home, choice, True)
+    assert picked_path.is_file()
+    fails(api['choose_file'], picked_path.name)
+    fails(api['choose_file'], str(home / 'missing.png'))
+    fails(api['choose_file'], str(folder / 'bad.png'))
+    fails(api['choose_file'], str(folder / 'pipe.png'))
+    assert require_current(image, metadata) == choice
+    picked_path.unlink()
+    assert require_current(image, metadata) == choice and image.read_bytes() == chosen
+
     # Changes to the folder path itself must not redirect removal.
     _, active = choose(home, default, exclude=saved.name)
     assert active['name'] == good.name
@@ -106,4 +131,4 @@ with tempfile.TemporaryDirectory() as directory:
     fails(check_source, home, active, True)
     assert good.is_file() and default.is_file()
 
-print('Wallpapers: fallback, non-repeat, delete rotation, identity and path checks PASS')
+print('Wallpapers: fixed choice, slideshow, fallback, deletion and path checks PASS')

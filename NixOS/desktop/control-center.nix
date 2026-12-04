@@ -54,7 +54,7 @@ in
   options.my.desktop.controlCenter.extraActions = lib.mkOption {
     type = lib.types.listOf actionType;
     default = [ ];
-    description = "Instance-private control-center actions, appended below shared power/lock actions. Commands are argv vectors, never shell snippets.";
+    description = "Instance-private control-center actions in the System tab, below shared power/lock actions. Commands are argv vectors, never shell snippets.";
   };
   config = lib.mkIf config.my.desktop.enable {
     assertions = [

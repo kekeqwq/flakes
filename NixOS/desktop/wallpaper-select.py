@@ -14,7 +14,8 @@ from PIL import Image, ImageOps
 
 MAX_BYTES = 64 * 1024 * 1024
 MAX_PIXELS = 48_000_000
-MAX_HEADER = 4096
+# JSON escaping can expand a valid Linux path beyond PATH_MAX bytes.
+MAX_HEADER = 32 * 1024
 EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp', '.tif', '.tiff', '.gif'}
 PNG = b'\x89PNG\r\n\x1a\n'
 MODE_DIRS = {'random': 'Wallpapers', 'sfw': 'SFWWallpapers'}
@@ -91,8 +92,25 @@ def choose(home, default, previous=None, exclude=None, mode='random'):
     return default.read_bytes(), None
 
 
+def selected_path(path):
+    if (not isinstance(path, str) or not path.startswith('/') or '\0' in path
+            or path.endswith('/') or not valid_name(Path(path).name)):
+        raise ValueError('choose one absolute local image path')
+    return path
+
+
+def choose_file(path):
+    path = selected_path(path)
+    # Unlike the random modes, the path has no directory allowlist or
+    # deletion authority. Decode once as the desktop user, not as root.
+    png, _ = render(None, path)
+    return png, {'mode': 'choices', 'path': path}
+
+
 def slide(home, mode, previous):
-    """Return a temporary frame, or None if the folder is too small."""
+    """Return a temporary frame only for a random mode with enough images."""
+    if mode not in MODE_DIRS:
+        return None
     try:
         with folder(home, mode) as fd:
             candidates = [name for name in os.listdir(fd) if valid_name(name)]
@@ -115,7 +133,11 @@ def slide(home, mode, previous):
 
 
 def source_record(value):
-    if not isinstance(value, dict) or not valid_name(value.get('name')):
+    if not isinstance(value, dict):
+        raise ValueError('invalid wallpaper source')
+    if value.get('mode') == 'choices':
+        return {'mode': 'choices', 'path': selected_path(value.get('path'))}
+    if not valid_name(value.get('name')):
         raise ValueError('invalid wallpaper source')
     fields = value.get('identity')
     if not isinstance(fields, list) or len(fields) != 5 or any(type(n) is not int for n in fields):
@@ -158,13 +180,20 @@ def digest(png):
 def require_current(image, record_path):
     with record_path.open('rb') as stream:
         record = read_record(stream)
-    source_record(record)
+    source = source_record(record)
     if record.get('image_sha256') != digest(image.read_bytes()):
-        raise ValueError('wallpaper selection changed; select again before deleting')
+        raise ValueError('wallpaper selection changed')
+    return source
+
+
+def deletable(source):
+    if source['mode'] not in MODE_DIRS:
+        raise ValueError('Choices Mode does not allow source deletion')
+    return source
 
 
 def check_source(home, record, delete=False):
-    record = source_record(record)
+    record = deletable(source_record(record))
     name = record['name']
     with folder(home, record['mode']) as fd:
         st = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -177,18 +206,22 @@ def check_source(home, record, delete=False):
 def main(operation, *args):
     if operation == 'unpack':
         unpack(*map(Path, args))
-    elif operation == 'require-current':
-        require_current(*map(Path, args))
+    elif operation == 'require-deletable':
+        deletable(require_current(*map(Path, args)))
     else:
         if os.geteuid() == 0:
             raise ValueError('source operations must run as the desktop user')
-        if operation == 'pick':
+        if operation == 'choose-file':
+            png, record = choose_file(*args)
+            write_record(sys.stdout.buffer, record)
+            sys.stdout.buffer.write(png)
+        elif operation == 'pick':
             home, default, current = map(Path, args[:3])
             mode = args[3]
             deleting = mode == 'delete'
             exclude = None
             if deleting:
-                record = source_record(read_record(sys.stdin.buffer))
+                record = deletable(source_record(read_record(sys.stdin.buffer)))
                 check_source(home, record)
                 exclude = record['name']
                 mode = record['mode']
@@ -203,9 +236,7 @@ def main(operation, *args):
             sys.stdout.buffer.write(png)
         elif operation == 'mode':
             current, metadata = map(Path, args)
-            require_current(current, metadata)
-            with metadata.open('rb') as stream:
-                print(source_record(read_record(stream))['mode'])
+            print(require_current(current, metadata)['mode'])
         elif operation == 'slide':
             home, current = map(Path, args[:2])
             mode = args[2]
