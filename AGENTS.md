@@ -101,7 +101,7 @@
   撤销 Key 后，旧头部备份仍可能恢复旧授权；需同步处理备份，且不能宣称
   撤销能使此前复制的磁盘/头部失效。
 
-- 通过 SSH 执行部署时，若远端 sudo 等待用户输入密码，并且用户要求用浮动窗格（float pane）接入，在用户**当前本机的 tmux client** 上用 `tmux display-popup`，弹窗内用 `ssh -t` 连接并 attach 已有的远端 tmux 会话。不要在远端 tmux client 上开弹窗，也不要另起一遍部署。保持 SSH 严格主机密钥校验；密码由用户直接在弹窗输入，不经聊天、命令参数或 `tmux send-keys`。
+- 通过 SSH 部署需要用户确认 sudo 时，在用户**当前 Rex 会话**用 `rex window new` 开认证标签页，以 `ssh -t` 严格校验已固定的主机密钥。若 `rex` 不在 PATH，优先用 `$REX_BIN_DIR/rex`。不要启动 macOS Terminal 或 tmux 弹窗；已有部署正在运行时先确认状态，不重复启动。用户直接在标签页输入密码或在目标机器上触摸 Key；密码不经聊天、命令参数或 `rex send`。
 
 ## 可复现性与变更验证
 
