@@ -102,7 +102,10 @@ in
   launchd.daemons.tailscale-subnet-route-check = lib.mkIf config.services.tailscale.enable {
     serviceConfig = {
       Program = "/bin/bash";
-      ProgramArguments = [ "/bin/bash" "${repair}" ];
+      ProgramArguments = [
+        "/bin/bash"
+        "${repair}"
+      ];
       RunAtLoad = true;
       StartInterval = 30;
       StandardOutPath = "/var/log/tailscale-subnet-route-check.log";

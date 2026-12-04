@@ -154,7 +154,11 @@ for (const terminal of terminals)
       assert.equal(value().pid, process.pid);
       assert.equal(value().tmuxPane, null);
       assert.equal(value().editing, true);
-      if (rex) assert.equal(status.at(-1), "\x1b]7501;state=idle:id=pi-ime:app=pi\x07");
+      if (rex)
+        assert.equal(
+          status.at(-1),
+          "\x1b]7501;state=idle:id=pi-ime:app=pi\x07",
+        );
       assert.equal(
         titles.at(-1),
         rex ? undefined : `pi-ime:${process.pid}:surface-a`,
@@ -176,7 +180,8 @@ for (const terminal of terminals)
       timerCallback();
       assert.equal(value().editing, true);
       events.get("session_shutdown")();
-      if (rex) assert.equal(status.at(-1), "\x1b]7501;state=clear:id=pi-ime\x07");
+      if (rex)
+        assert.equal(status.at(-1), "\x1b]7501;state=clear:id=pi-ime\x07");
       else assert.deepEqual(status, []);
       assert.equal(existsSync(file), false);
       assert.equal(cleared, true);

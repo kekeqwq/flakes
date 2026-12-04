@@ -53,7 +53,9 @@ export default function inputMethod(pi: ExtensionAPI) {
     if (!rexBlock || (!editing && !rexEditing)) return;
     // Rex stores this bit on the originating terminal, including over SSH.
     // Idle/clear avoids spinners or notifications; never send editor text.
-    const fields = editing ? "state=idle:id=pi-ime:app=pi" : "state=clear:id=pi-ime";
+    const fields = editing
+      ? "state=idle:id=pi-ime:app=pi"
+      : "state=clear:id=pi-ime";
     process.stdout.write(`\x1b]7501;${fields}\x07`);
     rexEditing = editing;
   }
@@ -127,7 +129,8 @@ export default function inputMethod(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     const block = process.env.REX_BLOCK;
-    const directRex = !process.env.TMUX && block && /^block:[0-9a-f-]+$/.test(block);
+    const directRex =
+      !process.env.TMUX && block && /^block:[0-9a-f-]+$/.test(block);
     if (
       (process.platform !== "darwin" && process.platform !== "linux") ||
       ctx.mode !== "tui" ||
