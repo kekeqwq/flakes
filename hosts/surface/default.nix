@@ -51,10 +51,11 @@ in
     # Keep the native touch stack on whichever daily kernel is selected.
     touchscreen.native = {
       enable = true;
-      # Keep the running Gen 11 PM policy. The OLED-gated recovery candidate
-      # is staged separately for paused TODO-#1, not part of routine switches.
+      # TODO-#1: retain the current touch PM policy and test bounded A1
+      # recovery when the internal OLED is enabled after a closed-lid wake.
       a1Diagnostic = true;
       retainAcrossSuspend = true;
+      panelRecovery = true;
     };
     # Disable the unused QCE node so the two ICC providers can synchronize.
     power.disableUnusedQce = true;
