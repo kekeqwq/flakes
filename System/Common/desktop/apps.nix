@@ -11,12 +11,13 @@ let
     "aarch64-linux"
     "x86_64-linux"
   ];
+  fonts = import ./font-policy.nix;
   ps = if pkgs.stdenv.hostPlatform.isDarwin then "/bin/ps" else "${pkgs.procps}/bin/ps";
   pycharmNixPython = pkgs.writeShellApplication {
     name = "pycharm-nix-python";
     text = ''
       exec ${config.my.pythonEnvironment}/bin/python3 -I ${./pycharm-nix-python.py} \
-        --ps ${lib.escapeShellArg ps} \
+        --ps ${lib.escapeShellArg ps} --font-family ${lib.escapeShellArg fonts.latin} \
         --ide-version ${lib.escapeShellArg (lib.versions.majorMinor pkgs.jetbrains.pycharm.version)} "$@"
     '';
   };

@@ -1,4 +1,4 @@
-"""Seed PyCharm's local Python SDK and reset stale project SDK references."""
+"""Apply the shared PyCharm SDK and appearance settings to local XML."""
 
 import argparse
 import hashlib
@@ -10,10 +10,16 @@ import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 HOME = Path.home().resolve()
 SDK = "Nix Python"
 SDK_TYPE = "Python SDK"
+CATPPUCCIN = "com.github.catppuccin.jetbrains"
+CATPPUCCIN_THEMES = {
+    "light": "com.github.catppuccin.latte.jetbrains",
+    "dark": "com.github.catppuccin.mocha.jetbrains",
+}
 PYTHON = "/run/current-system/sw/bin/python3"
 BACKUPS = (
     Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "pycharm-nix-python"
@@ -139,6 +145,64 @@ def set_defaults(root):
     )
 
 
+def set_options(root, component, **options):
+    settings = child(root, "component", name=component)
+    for name, value in options.items():
+        child(settings, "option", name=name).set("value", value)
+
+
+def set_themes(root):
+    manager = child(root, "component", name="LafManager")
+    manager.set("autodetect", "true")
+    for mode, theme in CATPPUCCIN_THEMES.items():
+        child(manager, f"preferred-{mode}-laf").set("themeId", theme)
+    # Leave the active theme and editor color scheme to native OS detection.
+
+
+def catppuccin_available(plugins, config):
+    disabled = config / "disabled_plugins.txt"
+    if disabled.is_file() and CATPPUCCIN in disabled.read_text().splitlines():
+        return False
+    # Marketplace plugins are installed as plugin directories containing JARs.
+    # Detect by plugin ID rather than a localized display name or version.
+    for jar in plugins.glob("*/lib/*.jar"):
+        try:
+            with ZipFile(jar) as archive:
+                plugin = ET.fromstring(archive.read("META-INF/plugin.xml"))
+        except (OSError, BadZipFile, KeyError, ET.ParseError):
+            continue
+        if plugin.findtext("id") == CATPPUCCIN:
+            provided = {node.get("id") for node in plugin.iter("themeProvider")}
+            return all(theme in provided for theme in CATPPUCCIN_THEMES.values())
+    return False
+
+
+def set_appearance(config, plugins, font_family):
+    options = config / "options"
+    update(
+        options / "ui.lnf.xml", "application",
+        lambda root: set_options(root, "UISettings", UI_DENSITY="COMPACT"),
+    )
+    update(
+        options / "other.xml", "application",
+        lambda root: set_options(
+            root, "NotRoamableUiSettings",
+            fontFace=font_family, fontSize="13.0", overrideLafFonts="true",
+        ),
+    )
+    update(
+        options / "editor-font.xml", "application",
+        lambda root: set_options(
+            root, "DefaultFont", VERSION="1", FONT_FAMILY=font_family,
+            FONT_SIZE="15", FONT_SIZE_2D="15.0",
+        ),
+    )
+    if catppuccin_available(plugins, config):
+        update(options / "laf.xml", "application", set_themes)
+    else:
+        print("PyCharm: install or enable Catppuccin Theme in Marketplace, then quit PyCharm and run pycharm-nix-python to set the theme preferences.")
+
+
 def set_module_sdk(root):
     for entry in root.findall(
         "./component[@name='NewModuleRootManager']/orderEntry[@type='jdk']"
@@ -199,6 +263,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ide-version", required=True)
     parser.add_argument("--ps", type=Path, required=True)
+    parser.add_argument("--font-family", required=True)
     parser.add_argument(
         "projects", nargs="*", help="additional local project directories to configure"
     )
@@ -209,7 +274,7 @@ def main():
         parser.error("expected an absolute ps path")
     if pycharm_running(args.ps):
         print(
-            "PyCharm is running; quit it and run pycharm-nix-python to apply the Nix SDK."
+            "PyCharm is running; quit it and run pycharm-nix-python to apply the managed settings."
         )
         return
     config = (
@@ -217,8 +282,15 @@ def main():
         if sys.platform == "darwin"
         else Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
     )
-    jetbrains = config / "JetBrains"
-    options = jetbrains / f"PyCharm{args.ide_version}" / "options"
+    profile = f"PyCharm{args.ide_version}"
+    config = config / "JetBrains" / profile
+    plugins = (
+        config / "plugins"
+        if sys.platform == "darwin"
+        else Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+        / "JetBrains" / profile
+    )
+    options = config / "options"
     projects = discover_projects(options)
     for value in args.projects:
         if (path := local_project(str(Path(value).expanduser().absolute()))) is None:
@@ -228,6 +300,7 @@ def main():
     update(options / "systemPythonService.xml", "application", set_interpreters)
     update(options / "pySdk.xml", "application", set_sdk_preference)
     update(options / "project.default.xml", "application", set_defaults)
+    set_appearance(config, plugins, args.font_family)
     for path in sorted(projects):
         configure_project(path)
 

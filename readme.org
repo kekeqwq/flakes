@@ -64,7 +64,7 @@ patch:
   darwin-rebuild switch --flake .#mba -L -v
 #+end_src
 
-* PyCharm 的 Nix Python
+* PyCharm 的 Nix Python 与外观
 本机 macOS / NixOS desktop 共用一份配置。PyCharm 的 =Nix Python= SDK
 使用 =/run/current-system/sw/bin/python3=；索引路径来自本次构建的 Python 环境。
 增加第三方库请改 =System/Common/pkgs.nix=，再更新系统，不在 IDE 里 pip install。
@@ -76,3 +76,9 @@ patch:
 =pycharm-nix-python=。对尚未登记的本地项目，也可在退出后显式运行
 =pycharm-nix-python ~/path/to/project=。这是 Nix 激活时的配置策略，不是
 禁止 IDE 手动更换解释器的权限锁。Windows 和远端 Ubuntu 不受影响。
+
+外观同样由 =pycharm-nix-python= 配置：Compact Mode、界面字体 MonoLisa Nasy
+13、默认编辑器字体 MonoLisa Nasy 15。先从 PyCharm Marketplace 安装并启用
+Catppuccin Theme，然后退出 IDE 再运行此命令。PyCharm 会按系统外观选择
+Catppuccin Latte（亮）或 Mocha（暗）；插件不会被脚本安装或更新。插件缺失时
+只跳过主题设置，不影响字体、Compact Mode 和 Python SDK。
