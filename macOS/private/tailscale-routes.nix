@@ -5,63 +5,106 @@
   ...
 }:
 let
-  peer = "100.75.211.82";
-  subnet = "192.168.2.0/24";
+  tailnet = "tail5e192.ts.net";
+  dns = "fd7a:115c:a1e0::53";
+  resolver = "nameserver ${dns}\n";
   tailscale = lib.getExe' config.services.tailscale.package "tailscale";
   jq = lib.getExe pkgs.jq;
-  repair = pkgs.writeShellScript "tailscale-subnet-route-check" ''
+  repair = pkgs.writeShellScript "tailscale-local-route-check" ''
     set -eu
+    umask 077
+    state=/var/run/flakes-tailscale-routes
+    subnet=192.168.2.0/24
 
-    # Do not change preferences while logged out or when the peer no longer
-    # advertises the approved route.
-    if ! ${tailscale} status --json | ${jq} -e --arg peer ${peer} --arg subnet ${subnet} '
-      .BackendState == "Running" and any(.Peer[]?;
-        ((.TailscaleIPs // []) | index($peer)) != null and
-        ((.PrimaryRoutes // []) | index($subnet)) != null)
-    ' >/dev/null; then
-      exit 0
-    fi
-
-    route_field() {
-      /usr/bin/awk -v key="$1:" '$1 == key { print $2; exit }'
+    field() { /usr/bin/awk -v key="$1:" '$1 == key {print $2; exit}'; }
+    iface() { field interface <<< "$1"; }
+    route_for() { /sbin/route -n get "$1" 2>/dev/null || true; }
+    # A default or covering route is not the specific route we manage.
+    exact() {
+      if [[ "$1" == -host ]]; then
+        [[ $(field destination <<< "$3") == "$2" ]] &&
+          [[ $(field flags <<< "$3") == *HOST* ]]
+      else
+        [[ $(field destination <<< "$3") == 192.168.2.0 &&
+           $(field mask <<< "$3") == 255.255.255.0 ]]
+      fi
     }
 
-    # Discover the Tailscale interface from its peer's explicit /32, not a
-    # default route (which may point at another VPN's utun).
-    peer_route=$(/sbin/route -n get ${peer}/32 2>/dev/null) || exit 0
-    tunnel=$(route_field interface <<< "$peer_route")
-    case "$tunnel" in utun[0-9]*) ;; *) exit 0 ;; esac
-    [ "$(route_field destination <<< "$peer_route")" = ${peer} ] || exit 0
-    [ "$(route_field mask <<< "$peer_route")" = 255.255.255.255 ] || exit 0
-
-    # Query the prefix rather than a host, which may have a cloned /32.
-    subnet_route=$(/sbin/route -n get ${subnet} 2>/dev/null) || subnet_route=""
-    if [ "$(route_field interface <<< "$subnet_route")" = "$tunnel" ] &&
-       [ "$(route_field destination <<< "$subnet_route")" = 192.168.2.0 ] &&
-       [ "$(route_field mask <<< "$subnet_route")" = 255.255.255.0 ]; then
-      exit 0
+    status=$(${tailscale} status --json) || exit 0
+    running=$(printf '%s\n' "$status" | ${jq} -r '.BackendState == "Running" and .TUN == true')
+    tunnel= surface= home_route=
+    if [[ "$running" == true ]]; then
+      self=$(printf '%s\n' "$status" | ${jq} -er '.Self.TailscaleIPs | map(select(contains(":"))) | first') || exit 0
+      path=$(/sbin/route -n get -inet6 ${dns} 2>/dev/null) || exit 0
+      tunnel=$(iface "$path")
+      [[ "$tunnel" =~ ^utun[0-9]+$ ]] || exit 0
+      /sbin/ifconfig "$tunnel" | /usr/bin/awk -v self="$self" '
+        $1 == "inet6" && $2 == self { found=1 } END { exit !found }' || exit 0
+      surface=$(printf '%s\n' "$status" | ${jq} -r --arg name surface.${tailnet}. '
+        [.Peer[]? | select(.DNSName == $name) | .TailscaleIPs[]? | select(test("^100\\."))] | first // ""')
+      if ! [[ "$surface" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then surface=; fi
+      if printf '%s\n' "$status" | ${jq} -e --arg name openwrt.${tailnet}. --arg subnet "$subnet" '
+          any(.Peer[]?; (.DNSName | ascii_downcase) == $name and ((.PrimaryRoutes // []) | index($subnet)) != null)
+        ' >/dev/null && ${tailscale} debug prefs | ${jq} -e '.RouteAll == true' >/dev/null; then
+        # On the home LAN use the directly connected subnet, not the relay.
+        if ! /sbin/ifconfig -u | /usr/bin/awk '
+          /^[^[:space:]]/ { device=$1 }
+          $1 == "inet" && $2 ~ /^192\.168\.2\./ && device !~ /^utun/ { found=1 }
+          END { exit !found }'; then
+          home_route=$subnet
+        fi
+      fi
     fi
 
-    # Respect an intentional opt-out; repair a missing route, not a disabled policy.
-    ${tailscale} debug prefs | ${jq} -e '.RouteAll == true' >/dev/null || exit 0
-    echo "Refreshing missing Tailscale route for ${subnet} on $tunnel"
-    ${tailscale} set --accept-routes=false
-    /bin/sleep 1
-    ${tailscale} set --accept-routes=true || ${tailscale} set --accept-routes=true
+    reconcile() {
+      local slot=$1 kind=$2 desired=$3 record old old_tun current
+      record="$state/$slot"
+      if [[ -f "$record" ]]; then
+        read -r old old_tun < "$record" || return 1
+        [[ "$old_tun" =~ ^utun[0-9]+$ ]] || return 1
+        if [[ "$kind" == -host ]]; then
+          [[ "$old" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+        else
+          [[ "$old" == "$subnet" ]] || return 1
+        fi
+        if [[ "$old" != "$desired" || "$old_tun" != "$tunnel" ]]; then
+          current=$(route_for "$old")
+          if exact "$kind" "$old" "$current" && [[ $(iface "$current") == "$old_tun" ]]; then
+            /sbin/route -n delete "$kind" "$old" -interface "$old_tun" || return 1
+          fi
+          /bin/rm -f "$record"
+        fi
+      fi
+      [[ -n "$desired" ]] || return 0
+      current=$(route_for "$desired")
+      # If there's already a specific route on another interface, do not
+      # replace it. Add only missing routes, and remember only our additions.
+      if [[ $(iface "$current") == "$tunnel" ]] || exact "$kind" "$desired" "$current"; then return 0; fi
+      /bin/mkdir -p "$state" || return 1
+      /sbin/route -n add "$kind" "$desired" -interface "$tunnel" || return 1
+      printf '%s %s\n' "$desired" "$tunnel" > "$record"
+    }
+
+    rc=0
+    reconcile surface -host "$surface" || rc=1
+    reconcile openwrt -net "$home_route" || rc=1
+    exit "$rc"
   '';
 in
 {
+  environment.etc."resolver/${tailnet}" = lib.mkIf config.services.tailscale.enable {
+    # Scope the IPv6 MagicDNS endpoint to this tailnet. Leave Surge's global
+    # resolver and the default nix-darwin ts.net rule unchanged.
+    text = resolver;
+    knownSha256Hashes = [ (builtins.hashString "sha256" resolver) ];
+  };
+
   launchd.daemons.tailscale-subnet-route-check = lib.mkIf config.services.tailscale.enable {
     serviceConfig = {
-      # Launch Apple's interpreter directly instead of asking launchd to
-      # spawn the Nix-store script as an executable.
       Program = "/bin/bash";
-      ProgramArguments = [
-        "/bin/bash"
-        "${repair}"
-      ];
+      ProgramArguments = [ "/bin/bash" "${repair}" ];
       RunAtLoad = true;
-      StartInterval = 60;
+      StartInterval = 30;
       StandardOutPath = "/var/log/tailscale-subnet-route-check.log";
       StandardErrorPath = "/var/log/tailscale-subnet-route-check.log";
     };

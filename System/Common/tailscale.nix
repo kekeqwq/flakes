@@ -15,9 +15,9 @@
     openFirewall = true;
   }
   // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-    # Leave system DNS to Surge. MagicDNS names still resolve through the
-    # module's scoped /etc/resolver/ts.net entry; the local Surge profile
-    # excludes 100.64.0.0/10 from its TUN so that resolver traffic is direct.
+    # Leave system DNS to Surge. The macOS route module supplies a more
+    # specific MagicDNS resolver for the home tailnet without changing
+    # Surge's existing TUN exclusions.
     overrideLocalDns = false;
   };
 }

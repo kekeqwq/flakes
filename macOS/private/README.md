@@ -47,6 +47,25 @@ that still executes the env-clearing shebang. Explicitly invoking Bash is
 essential. Only use `sudo darwin-rebuild switch --flake .#mba` when activation
 is intended; it can reload applications and run Homebrew cleanup.
 
+## Tailscale with Surge and the OpenWrt fallback
+
+Keep the Surge exclusions and the OpenWrt `192.168.2.0/24` subnet route.
+The Mac uses Tailscale's IPv6 MagicDNS listener for `tail5e192.ts.net` only.
+The existing route-check LaunchDaemon fills in Surface's missing IPv4 host
+route and the approved OpenWrt subnet route (only with `accept-routes` on).
+It verifies interface ownership using the Mac's Tailscale IPv6 address, skips
+existing routes, and leaves the subnet on the local network when at home.
+It does not toggle `accept-routes` or replace Surge's routes.
+
+OpenWrt's Peer Relay listener (UDP 40000, IPv4 and IPv6 WAN input to the
+router itself) and the Surface-only tailnet grant are administered separately
+from this Mac flake. To validate after deploying,
+use a non-home network with Surge Enhanced Mode enabled: verify SSH and Rex
+via `surface.tail5e192.ts.net`, check `tailscale ping/status` for a direct path
+or the OpenWrt peer relay, and check SSH via the current `192.168.2.x` address.
+Then confirm that the subnet still uses the LAN back at home. A successful
+DNS lookup alone does not verify the connection path.
+
 ## Original sudo Touch ID deployment (reference)
 
 The original Touch-ID-only rollout enabled `sudo_local.touchIdAuth` and `reattach`.
