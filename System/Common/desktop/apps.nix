@@ -26,18 +26,35 @@ in
   # GUI/tools used on both macOS and NixOS. Import this from both hosts.
   # Do not also list these in environment.systemPackages: on Darwin that
   # creates a second .app under /Applications/Nix Apps.
-  myuser.hm.xdg.configFile."mpv/mpv.conf".text = ''
-    save-position-on-quit
-    volume-max=300
-    stop-screensaver=yes
-  '';
+  myuser.hm = {
+    xdg.configFile."mpv/mpv.conf".text = ''
+      save-position-on-quit
+      volume-max=300
+      stop-screensaver=yes
+    '';
 
-  # JetBrains must be closed when editing its writable application settings.
-  myuser.hm.home.activation.pycharmNixPython = lib.mkIf hasPyCharm (
-    inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${pycharmNixPython}/bin/pycharm-nix-python
-    ''
-  );
+    # PikPakTUI 0.0.56 reads ~/.config directly, not XDG_CONFIG_HOME.
+    # Only manage preferences; login.toml and session.json stay local.
+    home.file.".config/pikpaktui/config.toml" = {
+      force = true;
+      text = ''
+        nerd_font = true
+        cli_nerd_font = true
+        sort_field = "created"
+        sort_reverse = false
+        player = "mpv"
+        show_preview = true
+        lazy_preview = true
+        thumbnail_mode = "auto"
+      '';
+    };
+    # JetBrains must be closed when editing its writable application settings.
+    home.activation.pycharmNixPython = lib.mkIf hasPyCharm (
+      inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        run ${pycharmNixPython}/bin/pycharm-nix-python
+      ''
+    );
+  };
 
   environment.systemPackages =
     with pkgs;
