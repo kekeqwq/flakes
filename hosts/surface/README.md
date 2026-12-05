@@ -13,7 +13,9 @@
 
 没有 LVM、swap 或磁盘休眠。保留 Plymouth、FIDO2 一次触摸（无 PIN）与独立恢复口令；PAM key 不代替磁盘登记。没有 Key 时保留 10 秒设备枚举窗口，之后可输恢复口令；ZFS 导入在 mapper 出现前不开始，也不会因这段等待而提前耗尽导入重试。LUKS initrd 仍保留 NixOS 用于安装 device-mapper 规则的工具。Key 优先插已实测可预插解锁的下口 `a600000.usb`。
 
-**错过开机触摸（待实机验收）。** 10 秒是找设备，不是等手指。Gen 15 的 cryptsetup 服务和 mapper 本已无限等待。systemd 262.2 的 `libfido2-util.c` 可把 Key 的 `FIDO_ERR_ACTION_TIMEOUT` 返回为 `-ENOSTR`；`cryptsetup.c` 的普通重试循环只在 `-EAGAIN` 时进入下一种凭据。没有那次强制关机前的 initrd 日志，不能断言就是这条路径。Surface 的 `cryptroot-attach.sh` 保留正常解锁；若原生命令报错退出，在**同一个启动任务**内再调用一次不探测 token 的原生 LUKS 解锁。此时请在 Plymouth 输入独立恢复口令（不是登录密码），不限等待时间，输错可重输；不必再摸 Key，也不改变磁盘槽。若是坏盘/坏头仍会报错，不重启循环。如果已卡在恢复口令界面而非触摸提示，这个候选不能证明解决了显示或键盘问题。
+**错过开机触摸（待实机验收）。** 10 秒是找设备，不是等手指。Gen 15 的 cryptsetup 服务和 mapper 本已无限等待。systemd 262.2 的 `libfido2-util.c` 可把 Key 的 `FIDO_ERR_ACTION_TIMEOUT` 返回为 `-ENOSTR`；`cryptsetup.c` 的普通重试循环只在 `-EAGAIN` 时进入下一种凭据。没有那次强制关机前的 initrd 日志，不能断言就是这条路径。Surface 的 `cryptroot-attach.sh` 保留正常解锁；若原生命令报错退出，在**同一个启动任务**内再调用一次不探测 token 的原生 LUKS 解锁。此时请在 Plymouth 输入独立恢复口令（不是登录密码），不限等待时间，输错可重输；不必再摸 Key，也不改变磁盘槽。若是坏盘/坏头仍会报错，不重启循环。这只处理凭据选择，不负责键盘枚举。
+
+**磁吸键盘的开机口令输入（12 月 5 日）。** 机主复测定位到键盘无法输入，不需要长等才复现。Gen 18 的 initrd 有 `surface_hid`，但缺 `surface_aggregator_registry` 和 `surface_aggregator_hub`；两者正是开机后磁吸键盘的实际父驱动。新版硬件输入补齐这两项，并检查最终 initrd 内的模块和 udev 所用的别名索引。未改变解锁时间、Plymouth、FIDO2 触摸或恢复口令槽。构建检查不等同于实机已修好；新代只需在有人值守的一次普通开机验证：不插 Key，磁吸键盘能输入并提交独立的磁盘口令，系统进入桌面。不要记录口令或按键，不要为此做长测。
 
 | ZFS dataset        | 属性                                                        | 由谁挂载         |
 | ------------------ | ----------------------------------------------------------- | ---------------- |
