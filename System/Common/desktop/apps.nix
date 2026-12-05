@@ -18,7 +18,7 @@ let
     text = ''
       exec ${config.my.pythonEnvironment}/bin/python3 -I ${./pycharm-nix-python.py} \
         --ps ${lib.escapeShellArg ps} --font-family ${lib.escapeShellArg fonts.latin} \
-        --ide-version ${lib.escapeShellArg (lib.versions.majorMinor pkgs.jetbrains.pycharm.version)} "$@"
+        --ide-version ${lib.escapeShellArg (lib.versions.majorMinor pkgs.pycharm.version)} "$@"
     '';
   };
 in
@@ -48,7 +48,7 @@ in
       scrcpy
     ]
     ++ lib.optionals hasPyCharm [
-      jetbrains.pycharm
+      pycharm
       pycharmNixPython
     ]
     # Match SpotX-Nix's supported platforms exactly. In particular, ARM Linux
