@@ -5,6 +5,11 @@
       url = "github:kekeqwq/surface.nix/main";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Audited Steam bootstrap/FHS sources only; no upstream overlay or NixOS module.
+    steam-arm64-src = {
+      url = "github:Daaboulex/steam-arm64-nix/919d4c9170f9211793fa05854aedf8ffbd233c6f";
+      flake = false;
+    };
     chinese-fonts-overlay = {
       url = "github:brsvh/chinese-fonts-overlay/a14d554299d1c8a5f4329a215d4d6217d99bf307";
       inputs.nixpkgs.follows = "nixpkgs";

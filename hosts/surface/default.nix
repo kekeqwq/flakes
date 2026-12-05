@@ -12,6 +12,7 @@ in
     ../../NixOS/desktop/baseline.nix
     ./sunshine-output.nix
     ./storage.nix
+    ./steam-arm64.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
     inputs.surface.nixosModules.denali-zfs-mainline

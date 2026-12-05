@@ -433,6 +433,7 @@
         "pi": "pi",
         "rex": "rex",
         "spotx-nix": "spotx-nix",
+        "steam-arm64-src": "steam-arm64-src",
         "surface": "surface",
         "treefmt-nix": "treefmt-nix_3"
       }
@@ -472,6 +473,23 @@
       "original": {
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
+        "type": "github"
+      }
+    },
+    "steam-arm64-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796443947,
+        "narHash": "sha256-TejE5oMMgVL6+zZUlQ56qdOUV9DvhVQ2MLwzrv5NgGU=",
+        "owner": "Daaboulex",
+        "repo": "steam-arm64-nix",
+        "rev": "919d4c9170f9211793fa05854aedf8ffbd233c6f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Daaboulex",
+        "repo": "steam-arm64-nix",
+        "rev": "919d4c9170f9211793fa05854aedf8ffbd233c6f",
         "type": "github"
       }
     },
