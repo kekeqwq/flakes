@@ -231,6 +231,7 @@ in
       "heptabase"
       "karabiner-elements"
       "marginnote" # Current cask installs MarginNote 5, not the retired v4.
+      "rex-app@snapshot"
       "surge"
       "squirrel-app"
       "snipaste"

@@ -165,7 +165,7 @@ local function rexRecord()
       end
       if currentKind ~= 'terminal' then return end
       local pane, reporter = output:match('^(block:[0-9a-f%-]+) (%a+)%s*$')
-      if reporter ~= 'local' and reporter ~= 'editing' and reporter ~= 'abc' then
+      if reporter ~= 'local' and reporter ~= 'editing' and reporter ~= 'abc' and reporter ~= 'shell' then
         rexFocusReason = 'no-focused-block'
         rexFocus = nil
         return
@@ -244,6 +244,13 @@ local function desired()
   if not bundle then return nil end
   if policy.REX and bundle == policy.REX then
     local terminal = rexRecord()
+    -- Pi can exit without moving focus. The confirmed foreground shell
+    -- supersedes Pi's old lease and the same-pane composition grace period.
+    if terminal and terminal.reporter == 'shell' then
+      if rexChinese then note('rex-abc', 'foreground-shell') end
+      rexChinese, rexDowngradeAt = nil, nil
+      return policy.ABC
+    end
     local now = hs.timer.secondsSinceEpoch()
     local want, context = policy.desired(bundle, terminal, {}, records(root .. '/pi'), now, memories, false)
     local pane = terminal and terminal.pane

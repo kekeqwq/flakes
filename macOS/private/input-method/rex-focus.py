@@ -9,6 +9,7 @@ import sys
 REX = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 BLOCK = re.compile(r"block:[0-9a-f-]+", re.ASCII)
 SESSION = re.compile(r"session:[0-9a-f-]+", re.ASCII)
+SHELLS = {"fish", "zsh", "bash", "sh", "dash", "ksh", "tcsh", "csh", "nu"}
 SELECTED = """
 const rex = Application('com.superlogical.rex');
 if (!rex.running()) throw Error('Rex is not running');
@@ -63,6 +64,16 @@ def focus(query=query, selected=selected_session, now=None):
         if not isinstance(block, str) or not BLOCK.fullmatch(block):
             return None
         if host is None:
+            # A shell in the foreground is stronger evidence than a stale Pi
+            # lease. Do not confuse Rex's terminal child (often the shell)
+            # with the foreground process actually receiving the input.
+            try:
+                process = query(None, "block", "call", "-b", block, "process")
+                foreground = process.get("foreground") or {}
+                if foreground.get("pid", 0) > 0 and foreground.get("name") in SHELLS:
+                    return f"{block} shell"
+            except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+                pass
             return f"{block} local"
         records = query(host, "block", "call", "-b", block, "program_status")["records"]
         current = now if now is not None else datetime.now(timezone.utc).timestamp()
