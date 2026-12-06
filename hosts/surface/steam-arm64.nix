@@ -16,7 +16,11 @@ let
   upstreamFex = pkgs.callPackage ../../pkgs/steam-fex-upstream.nix { inherit rootfs; };
   sdk64 = pkgs.writeShellApplication {
     name = "surface-steam-sdk64";
-    runtimeInputs = with pkgs; [ binutils coreutils gnugrep ];
+    runtimeInputs = with pkgs; [
+      binutils
+      coreutils
+      gnugrep
+    ];
     text = builtins.readFile ./steam-sdk64-link.sh;
   };
   nativeLauncher = pkgs.callPackage (src + "/launcher.nix") {
@@ -49,5 +53,8 @@ in
     }
   ];
 
-  environment.systemPackages = [ launcher upstreamFex ];
+  environment.systemPackages = [
+    launcher
+    upstreamFex
+  ];
 }

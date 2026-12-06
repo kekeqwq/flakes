@@ -15,7 +15,12 @@ let
 in
 runCommand "fex-arch-rootfs-2026-08-11"
   {
-    nativeBuildInputs = [ squashfsTools binutils jq xxhash ];
+    nativeBuildInputs = [
+      squashfsTools
+      binutils
+      jq
+      xxhash
+    ];
     passthru.image = upstream;
     # Do not patch, strip, wrap or rewrite foreign userspace libraries.
     dontFixup = true;

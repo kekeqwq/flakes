@@ -17,7 +17,11 @@ stdenv.mkDerivation {
     url = "https://ppa.launchpadcontent.net/fex-emu/fex/ubuntu/pool/main/f/fex-emu-armv8.2/fex-emu-armv8.2_2612-1~n_arm64.deb";
     hash = "sha256-l8DpCYEXJQIHPMLFBQvA0i2A+fam4fnqKcxICpKqIvo=";
   };
-  nativeBuildInputs = [ dpkg autoPatchelfHook makeWrapper ];
+  nativeBuildInputs = [
+    dpkg
+    autoPatchelfHook
+    makeWrapper
+  ];
   buildInputs = [ stdenv.cc.cc.lib ];
   dontUnpack = true;
   dontBuild = true;
