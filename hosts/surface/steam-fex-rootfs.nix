@@ -4,7 +4,7 @@
   squashfsTools,
   binutils,
   jq,
-  xxHash,
+  xxhash,
 }:
 let
   upstream = fetchurl {
@@ -15,13 +15,13 @@ let
 in
 runCommand "fex-arch-rootfs-2026-08-11"
   {
-    nativeBuildInputs = [ squashfsTools binutils jq xxHash ];
+    nativeBuildInputs = [ squashfsTools binutils jq xxhash ];
     passthru.image = upstream;
     # Do not patch, strip, wrap or rewrite foreign userspace libraries.
     dontFixup = true;
   }
   ''
-    test "$(xxhsum -H3 ${upstream} | awk '{print $NF}')" = 23350f949fc1413d
+    xxhsum -H3 ${upstream} | grep '^XXH3_23350f949fc1413d '
     unsquashfs -no-progress -no-xattrs -processors "$NIX_BUILD_CORES" -d "$out" ${upstream}
     jq -e '.graphics_provider_v0 | .root == "./" and
       .architectures["x86_64-linux-gnu"].dri == "/usr/lib/dri" and
