@@ -126,6 +126,8 @@
       };
       darwinConfigurations.mba = mkDarwin { modules = [ ./hosts/mba ]; };
 
+      packages.aarch64-linux.steam-proton-arm64-build = pkgsFor.aarch64-linux.callPackage ./pkgs/steam-proton-arm64 { };
+
       formatter = forAllSystems (system: treefmtFor.${system}.config.build.wrapper);
       checks = forAllSystems (
         system:

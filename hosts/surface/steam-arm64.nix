@@ -13,6 +13,7 @@ let
     steam-runtime-arm64-libs = runtimeLibs;
   };
   rootfs = pkgs.callPackage ./steam-fex-rootfs.nix { };
+  upstreamFex = pkgs.callPackage ../../pkgs/steam-fex-upstream.nix { inherit rootfs; };
   sdk64 = pkgs.writeShellApplication {
     name = "surface-steam-sdk64";
     runtimeInputs = with pkgs; [ binutils coreutils gnugrep ];
@@ -48,5 +49,5 @@ in
     }
   ];
 
-  environment.systemPackages = [ launcher ];
+  environment.systemPackages = [ launcher upstreamFex ];
 }
