@@ -46,7 +46,8 @@ runCommand name
       readelf -h "$out/$f" | grep 'Machine:.*AArch64'
     done
     for f in wow64fex arm64ecfex; do
-      test -s "$out/files/lib/wine/aarch64-windows/$f.dll"
+      test -s "$out/files/lib/wine/aarch64-windows/lib$f.dll"
+      test -e "$out/files/share/default_pfx_arm64/drive_c/windows/system32/lib$f.dll"
       readelf -h "$out/files/lib/wine/aarch64-unix/lib$f.so" | grep 'Machine:.*AArch64'
     done
   ''

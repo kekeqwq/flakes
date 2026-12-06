@@ -23,12 +23,17 @@ let
     ];
     text = builtins.readFile ./steam-sdk64-link.sh;
   };
+  proton = pkgs.callPackage ../../pkgs/steam-proton-arm64/redist.nix {
+    name = "Proton-Experimental-11.0-ARM64-9b2d233";
+    hash = "sha256-Nqc70PBD4m99BZZuGjy6ElWXDni/SYGpU/5gzvqWXlU=";
+  };
   nativeLauncher = pkgs.callPackage (src + "/launcher.nix") {
     guest = false;
     channel = "publicbeta";
     steam-arm64-client = client;
     steam-arm64-fhs = fhs;
     steam-x86-rootfs = null;
+    extraCompatTools = [ proton ];
     muvm = null;
   };
   launcher = nativeLauncher.overrideAttrs (old: {
