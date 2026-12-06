@@ -15,6 +15,8 @@ in
     ./steam-arm64.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
+    # Experiment branch only: retain Gen 22 for the stock battery client.
+    inputs.surface.nixosModules.denali-battmgr-comparison
     inputs.surface.nixosModules.denali-zfs-mainline
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
