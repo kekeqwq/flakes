@@ -60,7 +60,9 @@ prepare_sdk() {
     # mutable tag. Only this exact remote image may be pulled by this policy.
     printf '{"default":[{"type":"reject"}],"transports":{"docker":{"%s":[{"type":"insecureAcceptAnything"}]}}}\n' "$image" > "$work/policy.json"
     export DENALI_PROTON_PODMAN_STORE="$work"
-    steam-proton-podman pull --platform linux/arm64 --signature-policy "$work/policy.json" "$image"
+    if ! steam-proton-podman image exists "$image"; then
+        steam-proton-podman pull --platform linux/arm64 --signature-policy "$work/policy.json" "$image"
+    fi
     test "$(steam-proton-podman image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/arm64
     steam-proton-podman image inspect --format '{{.Digest}}' "$image" | grep -Fx "${image##*@}"
 }
@@ -74,8 +76,7 @@ prepare_sdk
 mkdir -p "$output" "$CARGO_HOME"
 cd "$output"
 bash "$source_dir/configure.sh" --target-arch=arm64 --build-name="$name" \
-    --container-engine=steam-proton-podman --proton-sdk-image="$image" \
-    --docker-opts='--pull=never'
+    --container-engine=steam-proton-podman --proton-sdk-image="$image"
 make J=4 redist
 for file in proton compatibilitytool.vdf toolmanifest.vdf version; do
     test -s "redist/$file"
