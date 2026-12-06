@@ -12,7 +12,13 @@ let
     steam-runtime-arm64 = runtime;
     steam-runtime-arm64-libs = runtimeLibs;
   };
-  launcher = pkgs.callPackage (src + "/launcher.nix") {
+  rootfs = pkgs.callPackage ./steam-fex-rootfs.nix { };
+  sdk64 = pkgs.writeShellApplication {
+    name = "surface-steam-sdk64";
+    runtimeInputs = with pkgs; [ binutils coreutils gnugrep ];
+    text = builtins.readFile ./steam-sdk64-link.sh;
+  };
+  nativeLauncher = pkgs.callPackage (src + "/launcher.nix") {
     guest = false;
     channel = "publicbeta";
     steam-arm64-client = client;
@@ -20,6 +26,19 @@ let
     steam-x86-rootfs = null;
     muvm = null;
   };
+  launcher = nativeLauncher.overrideAttrs (old: {
+    buildCommand = old.buildCommand + ''
+      script="$out/bin/steam-arm64"
+      substituteInPlace "$script" \
+        --replace-fail 'export STEAM_COMPAT_GRAPHICS_PROVIDER=/run/fex-emu/rootfs/graphics_provider.json' \
+                       'export STEAM_COMPAT_GRAPHICS_PROVIDER=${rootfs}/graphics_provider.json' \
+        --replace-fail 'ln -sfn -- "$steam_root/steamrtarm64" "$HOME/.steam/bin64"' \
+                       'ln -sfn -- "$steam_root/steamrtarm64" "$HOME/.steam/bin64"
+      ${pkgs.lib.getExe sdk64} "$steam_root"'
+      test -s ${rootfs}/graphics_provider.json
+      ${pkgs.bash}/bin/bash -n "$script"
+    '';
+  });
 in
 {
   assertions = [
