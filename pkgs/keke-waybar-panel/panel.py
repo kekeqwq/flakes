@@ -24,6 +24,7 @@ import cairo
 import gi
 
 from calendar_grid import days_for_month, shift_day, shift_month
+from performance import celsius, cpu_ticks, policies, temperature, utilization
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -590,6 +591,49 @@ class Clock(Gtk.Box):
         return True
 
 
+class Performance(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.pattern = os.environ.get("KEKE_PANEL_THERMAL_PATTERN", r"cpu.*|x86_pkg_temp")
+        self.previous = None
+        self.summary = Gtk.Label(xalign=0)
+        self.detail = Gtk.Label(xalign=0)
+        self.clusters = Gtk.Label(xalign=0)
+        self.summary.get_style_context().add_class("keke-value")
+        self.clusters.set_line_wrap(True)
+        for label in (self.summary, self.detail, self.clusters):
+            self.pack_start(label, False, False, 0)
+        self.tick()
+        timer = GLib.timeout_add_seconds(1, self.tick)
+        self.connect("destroy", lambda *_: GLib.source_remove(timer))
+
+    def tick(self):
+        proc, sysfs = Path("/proc"), Path("/sys")
+        temp, sensor = temperature(sysfs / "class/thermal", self.pattern)
+        current = cpu_ticks(proc)
+        used = utilization(self.previous, current)
+        self.previous = current
+        usage = "—" if used is None else f"{used:.0f}%"
+        load = " / ".join(f"{n:.2f}" for n in os.getloadavg())
+        self.summary.set_text(f"{celsius(temp)}   ·   CPU {usage}")
+        self.detail.set_text(f"{sensor or 'CPU temperature unavailable'}\nLoad (1 / 5 / 15 min): {load}")
+
+        def ghz(value):
+            return "—" if value is None else f"{value / 1_000_000:.2f} GHz"
+
+        rows = list(policies(sysfs))
+        lines = ["CPU policy · frequency / cap · cooling"]
+        for name, freq, cap, state, maximum in rows[:8]:
+            cooling = "—" if None in (state, maximum) else f"{state}/{maximum}"
+            lines.append(f"{name}:  {ghz(freq)} / {ghz(cap)}  ·  {cooling}")
+        if not rows:
+            lines.append("CPU frequency unavailable")
+        elif len(rows) > 8:
+            lines.append(f"+ {len(rows) - 8} more policies")
+        self.clusters.set_text("\n".join(lines))
+        return True
+
+
 # ------------------------------------------------------------ control center
 
 
@@ -1081,6 +1125,7 @@ class Panel(Gtk.Window):
             "network": Network,
             "bluetooth": Bluetooth,
             "clock": Clock,
+            "performance": Performance,
         }[section]()
         content.pack_start(page, True, True, 0)
 
@@ -1228,7 +1273,7 @@ def main():
             "monitors": Gdk.Display.get_default().get_n_monitors(),
         }))
         return
-    if section not in {"brightness", "audio", "network", "bluetooth", "clock", "control"}:
+    if section not in {"brightness", "audio", "network", "bluetooth", "clock", "control", "performance"}:
         sys.exit("Expected brightness, audio, network, bluetooth, clock or control")
     previous = existing_instance()
     if previous:

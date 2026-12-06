@@ -72,10 +72,16 @@ let
       cp ${niriConfig mode} "$out"
     '';
   panel = pkgs.keke-waybar-panel;
+  thermalPattern = config.my.desktop.performance.thermalZonePattern;
+  thermalEnv = lib.optionalString (thermalPattern != null) (
+    "KEKE_PANEL_THERMAL_PATTERN=${lib.escapeShellArg thermalPattern} "
+  );
   panelPopup =
     section:
     let
-      command = "${panel}/bin/keke-waybar-panel ${section}";
+      command =
+        lib.optionalString (section == "performance") thermalEnv
+        + "${panel}/bin/keke-waybar-panel ${section}";
       output = config.my.desktop.niri.touchOutput;
     in
     {
@@ -169,6 +175,7 @@ let
     #custom-network,
     #bluetooth,
     #battery,
+    #custom-performance,
     #custom-control-center {
         background: #313244;
         color: #cdd6f4;
@@ -448,8 +455,20 @@ in
           "backlight"
           "bluetooth"
           "battery"
-          "custom/control-center"
-        ];
+        ]
+        ++ lib.optional (thermalPattern != null) "custom/performance"
+        ++ [ "custom/control-center" ];
+
+        "custom/performance" = lib.mkIf (thermalPattern != null) (
+          {
+            exec = "${thermalEnv}${pkgs.python3}/bin/python3 ${panel}/share/keke-waybar-panel/performance.py";
+            return-type = "json";
+            interval = 2;
+            format = " {}";
+            tooltip = false;
+          }
+          // panelPopup "performance"
+        );
 
         "custom/control-center" = {
           format = "";

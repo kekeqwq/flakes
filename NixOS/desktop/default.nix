@@ -1,6 +1,11 @@
 { config, lib, ... }:
 {
   options.my.desktop = {
+    performance.thermalZonePattern = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Full-match regex for CPU thermal-zone types. Null disables the Waybar performance panel.";
+    };
     battery.device = lib.mkOption {
       type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9_-]+");
       default = null;

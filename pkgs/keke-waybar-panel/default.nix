@@ -44,6 +44,8 @@ stdenv.mkDerivation {
     cp ${./panel.css} "$out/share/keke-waybar-panel/panel.css"
     cp ${./geometry.py} "$out/share/keke-waybar-panel/geometry.py"
     cp ${./calendar_grid.py} "$out/share/keke-waybar-panel/calendar_grid.py"
+    cp ${./performance.py} "$out/share/keke-waybar-panel/performance.py"
+    ${python}/bin/python3 ${./performance.test.py} ${./performance.py}
     cp ${./actions.py} "$out/share/keke-waybar-panel/actions.py"
     cp ${./sudo_prompt.py} "$out/share/keke-waybar-panel/sudo_prompt.py"
     ${python}/bin/python3 ${./actions.test.py} ${./actions.py}
