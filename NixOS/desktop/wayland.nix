@@ -481,7 +481,9 @@ in
             exec = "${thermalEnv}${pkgs.python3}/bin/python3 ${panel}/share/keke-waybar-panel/performance.py";
             return-type = "json";
             interval = 2;
-            format = "{icon} {}";
+            # The JSON formatter uses named arguments; mixing {icon} with
+            # {} falls back to plain text before state classes are applied.
+            format = "{icon} {text}";
             format-icons = {
               normal = "";
               rising = "";
