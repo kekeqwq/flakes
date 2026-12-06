@@ -77,7 +77,11 @@ mkdir -p "$output" "$CARGO_HOME"
 cd "$output"
 bash "$source_dir/configure.sh" --target-arch=arm64 --build-name="$name" \
     --container-engine=steam-proton-podman --proton-sdk-image="$image"
-make J=4 redist
+# The upstream Makefile hardcodes /bin/bash, which only exists in the SDK.
+# It reuses its first Makefile inside the container, so guard the override.
+printf 'ifeq ($(CONTAINER),)\noverride SHELL := %s\nendif\ninclude Makefile\n' "$(command -v bash)" > Makefile.host
+source_epoch=$(git -C "$source_dir" show -s --format=%ct "$rev")
+make -f Makefile.host J=4 SOURCE_DATE_EPOCH="$source_epoch" redist
 for file in proton compatibilitytool.vdf toolmanifest.vdf version; do
     test -s "redist/$file"
 done
