@@ -79,6 +79,7 @@ bash "$source_dir/configure.sh" --target-arch=arm64 --build-name="$name" \
     --container-engine=steam-proton-podman --proton-sdk-image="$image"
 # The upstream Makefile hardcodes /bin/bash, which only exists in the SDK.
 # It reuses its first Makefile inside the container, so guard the override.
+# shellcheck disable=SC2016
 printf 'ifeq ($(CONTAINER),)\noverride SHELL := %s\nendif\ninclude Makefile\n' "$(command -v bash)" > Makefile.host
 source_epoch=$(git -C "$source_dir" show -s --format=%ct "$rev")
 make -f Makefile.host J=4 SOURCE_DATE_EPOCH="$source_epoch" redist
