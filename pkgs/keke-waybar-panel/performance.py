@@ -70,9 +70,22 @@ def celsius(value):
     return "—" if value is None else f"{value / 1000:.1f}°C"
 
 
+def thermal_band(value):
+    if value is None:
+        return "unavailable"
+    if value >= 80000:
+        return "hot"
+    if value >= 70000:
+        return "warm"
+    if value >= 65000:
+        return "rising"
+    return "normal"
+
+
 def bar(thermal, pattern):
     value, _ = temperature(thermal, pattern)
-    return json.dumps({"text": celsius(value), "class": "unavailable" if value is None else "available"})
+    band = thermal_band(value)
+    return json.dumps({"text": celsius(value), "class": band, "alt": band})
 
 
 if __name__ == "__main__":

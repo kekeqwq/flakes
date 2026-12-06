@@ -26,8 +26,13 @@ with tempfile.TemporaryDirectory() as directory:
         put(f"class/thermal/thermal_zone{i}/temp", value)
     thermal = root / "class/thermal"
     assert perf.temperature(thermal, pattern) == (68100, "cpuss2-top-thermal")
-    assert json.loads(perf.bar(thermal, pattern))["text"] == "68.1°C"
-    assert json.loads(perf.bar(thermal, "absent")) == {"text": "—", "class": "unavailable"}
+    assert json.loads(perf.bar(thermal, pattern)) == {"text": "68.1°C", "class": "rising", "alt": "rising"}
+    assert json.loads(perf.bar(thermal, "absent")) == {"text": "—", "class": "unavailable", "alt": "unavailable"}
+    for value, band in [(64999, "normal"), (65000, "rising"), (69999, "rising"),
+                        (70000, "warm"), (79999, "warm"), (80000, "hot")]:
+        put("class/thermal/thermal_zone1/temp", value)
+        data = json.loads(perf.bar(thermal, pattern))
+        assert data["class"] == data["alt"] == band
 
     put("proc/stat", "cpu 40 0 10 35 5 0 0 10 55 0\n")
     a = perf.cpu_ticks(root / "proc")

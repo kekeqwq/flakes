@@ -215,8 +215,25 @@ let
         color: #b4befe;
     }
 
-    #battery {
+    #battery,
+    #custom-performance.normal {
         color: #a6e3a1;
+    }
+
+    #custom-performance.rising {
+        color: #f9e2af;
+    }
+
+    #custom-performance.warm {
+        color: #fab387;
+    }
+
+    #custom-performance.hot {
+        color: #f38ba8;
+    }
+
+    #custom-performance.unavailable {
+        color: #a6adc8;
     }
 
     #battery.charging {
@@ -464,7 +481,15 @@ in
             exec = "${thermalEnv}${pkgs.python3}/bin/python3 ${panel}/share/keke-waybar-panel/performance.py";
             return-type = "json";
             interval = 2;
-            format = " {}";
+            format = "{icon} {}";
+            format-icons = {
+              normal = "";
+              rising = "";
+              warm = "";
+              hot = "";
+              unavailable = "";
+              default = "";
+            };
             tooltip = false;
           }
           // panelPopup "performance"
