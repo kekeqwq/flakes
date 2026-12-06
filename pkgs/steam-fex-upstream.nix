@@ -13,6 +13,7 @@ stdenv.mkDerivation {
   pname = "steam-fex-upstream";
   version = "2612";
   src = fetchurl {
+    name = "fex-emu-armv8.2-2612-arm64.deb";
     url = "https://ppa.launchpadcontent.net/fex-emu/fex/ubuntu/pool/main/f/fex-emu-armv8.2/fex-emu-armv8.2_2612-1~n_arm64.deb";
     hash = "sha256-l8DpCYEXJQIHPMLFBQvA0i2A+fam4fnqKcxICpKqIvo=";
   };
