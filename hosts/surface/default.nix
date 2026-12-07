@@ -15,6 +15,9 @@ in
     ./steam-arm64.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
+    # Test machine: verify the AC-disconnect wake comparator in the normal
+    # host configuration while retaining Gen 30 as the verified rollback.
+    inputs.surface.nixosModules.denali-deep-ac-wake-comparison
     inputs.surface.nixosModules.denali-zfs-mainline
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
