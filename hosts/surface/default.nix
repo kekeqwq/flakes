@@ -68,6 +68,8 @@ in
     power.cpuThermalGuard = true;
     # Release the idle protected playback graph before normal suspend.
     power.fullioDeepSuspendUser = "keke";
+    # S3: observe natural WSA autosuspend after the playback PCM closes.
+    power.fullioDeepWaitForWsaIdle = true;
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
     bluetoothAddress = "02:11:5A:AD:00:01";
