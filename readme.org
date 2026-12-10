@@ -1,4 +1,4 @@
-* 家庭网络、Tailscale 与 Rex：Nix 之外的配置
+* 家庭网络重构：Tailscale 与 Rex
 
 目标：家里优先 LAN 直连；外面仍用同一个 =.ts.net= 地址，能公网直连就直连，
 否则尝试家里的 OpenWrt Peer Relay，最后由 Tailscale 公共 DERP 兜底。
@@ -9,10 +9,13 @@
 - [[file:System/Common/tailscale.nix][共享 Tailscale 模块]]管理 macOS / Linux 的 daemon；Linux 开放 Tailscale UDP，
   [[file:hosts/surface/default.nix][Surface]] 因当前内核没有 TUN 使用 userspace networking。Nix 不代替设备登录或管理 tailnet。
 - [[file:macOS/private/tailscale-routes.nix][macOS 路由模块]]只为 =tail5e192.ts.net= 配置 IPv6 MagicDNS 专用 resolver，
-  并在外网按需补 Surface IPv4 主机路由和已批准的家庭子网路由；在家保留 LAN 直达，不改 Surge 全局 DNS，
+  按同一 tailnet 的节点名查找 Surface、=rex-iphone=、=rex-ipad= 的当前 IPv4，在 Surge 抢走覆盖路由时按需补
+  回程 =/32=。即使移动节点暂时离线，也会为仍在设备列表中的节点准备回程；不写死节点 IP，不替换已有精确路由，
+  不接管整个 =100.64.0.0/10=。已批准的家庭子网路由仍单独处理，在家保留 LAN 直达；不改 Surge 全局 DNS，
   不开关 =accept-routes=。
 - [[file:NixOS/server/rex.nix][Linux Rex 模块]]管理用户服务。Rex 用普通 SSH，不用 Tailscale SSH，
-  不给 Surface 转发公网 SSH 或 Rex 端口。
+  不给 Surface 转发公网 SSH 或 Rex 端口。[[file:hosts/surface/default.nix][Surface 的 SSH 配置]]保留原有 EtM MAC，
+  在末尾补 =hmac-sha2-256= 供 iOS Rex 协商；如果 Rex 报没有共同的 MAC，而尾网探测正常，先检查这项 SSH 配置。
 
 ** OpenWrt：手工配置，需单独私有备份
 
@@ -34,12 +37,23 @@
 
 ** Tailnet、SSH 与客户端：手工维护
 
-- MBA、Surface、OpenWrt 和 iPad 各自登录同一 tailnet；设备登记、MagicDNS、子网批准、ACL/grants 和
-  每台设备的持久状态不在 Nix。MBA 接受已批准的 OpenWrt 子网路由（~tailscale set --accept-routes=true~）；
-  这不是选用 Exit Node。iPad 保持 Tailscale 开启，不选 Exit Node。
-- 已验证 Surface 的 Peer Relay grant：=tailscale.com/cap/relay=，=src= 是被访问的目标设备 Surface，
-  =dst= 是 OpenWrt 中继，不把发起连接的 iPad 填进 =src=。如果也要给 MBA 家庭中继兜底，先核对后台是否已把
-  MBA 加入 =src=；目前未确认。此 grant 不代替允许普通 SSH 的访问策略。
+- 每台设备只保留一种接入：MBA（=mba=）和 Surface（=surface=）用系统级 Tailscale，Rex 不另行登录；
+  iPhone（=rex-iphone=）和 iPad（=rex-ipad=）用 Rex 内置 Tailscale，不需要为 Rex 同时开启 iOS 系统 VPN。
+  iOS 此模式只覆盖 Rex 内访问，不会给其他 App 提供 tailnet，也不要求 iOS 提供入站 SSH 或 Rex 服务。
+  只在核对节点归属、确认替代连接可用后，才从后台清理旧 Rex 或临时节点。
+- 设备登记、MagicDNS、子网批准、ACL/grants 和设备持久状态不在 Nix。MBA 接受已批准的 OpenWrt 子网路由
+  （~tailscale set --accept-routes=true~）；这不是选用 Exit Node。OpenWrt 不作为 Exit Node。
+- 已验证的 =tailscale.com/cap/relay= grant 如下。两端中至少一端命中 ~src~ 即可尝试中继；不用额外列 iOS 节点。
+  中继不强制选路，也不代替允许普通 TCP 22 的访问策略。
+
+#+begin_src json
+{
+  "src": ["100.111.124.59", "100.98.146.117"],
+  "dst": ["100.75.211.82"],
+  "app": { "tailscale.com/cap/relay": [] }
+}
+#+end_src
+
 - Rex 目标用 =ssh://keke@surface.tail5e192.ts.net= 或 =ssh://keke@mba.tail5e192.ts.net=。
   SSH 私钥、本地 =~/.ssh/config=、固定的主机密钥记录（=known_hosts=）和 Rex UI 保存的连接需单独维护；
   新端点先通过可信途径校验主机指纹，不关闭 SSH 主机密钥检查。目标机器必须在线。
@@ -54,6 +68,12 @@
   =peer-relay= 或 =DERP=，再用 Rex 验证真实连接，并单独测试当前 =192.168.2.x= 的 SSH。
   回家用 =route -n get= 验证子网回到物理 LAN。DNS 能解析不代表 Rex 或 UDP 路径正常。
   路由器侧可用 =tailscale debug peer-relay-sessions= 查看实时会话和双向转发计数。
+- iOS 验收：保持 Rex 内置 Tailscale 登录，在 Wi-Fi 和蜂窝（或另一个外网）分别连接 MBA 的同一个 =.ts.net= 地址。
+  MBA 用 =route -n get <Rex 节点 IPv4>= 核对回程走 Tailscale 的 utun，再用 =tailscale ping= 确认实际路径；
+  =tailscale status --json= 的 ~Relay~ 只是首选 DERP 区域，不能单独用来判定流量走 DERP。
+  iPhone 已实测临时回程路由下 Wi-Fi 直连（约 6–15 ms），5G 经 OpenWrt Peer Relay 进入 MBA 的 Rex 会话
+  （约 39–41 ms）。iPhone 也已从 5G 通过 OpenWrt 中继连入 Surface（约 20–27 ms）；
+  iPad 使用同一套配置，仍需设备上线验收 MBA 和 Surface。
 - 路由器重拨或换网后如果走慢路径，先检查端点是否已更新。一次现场对照中，Mac 短暂关闭 Enhanced Mode，
   运行 =tailscale debug restun= 并等直连建立，再恢复 Enhanced Mode、重新探测，最终在 Surge 开启时仍以
   约 20–32 ms 公网直连。已实测过 OpenWrt Peer Relay 双向转发，但不保证每个外网能稳定建立 UDP；

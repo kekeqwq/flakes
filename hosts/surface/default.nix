@@ -29,6 +29,16 @@ in
   # This Surface kernel does not ship CONFIG_TUN. Rex only needs inbound
   # SSH, which Tailscale's userspace network stack can forward without TUN.
   services.tailscale.interfaceName = "userspace-networking";
+
+  # Rex on iOS requires the non-EtM SHA-256 MAC. Keep the existing EtM
+  # algorithms ahead of this compatibility fallback; no SHA-1 MACs.
+  services.openssh.settings.Macs = [
+    "hmac-sha2-512-etm@openssh.com"
+    "hmac-sha2-256-etm@openssh.com"
+    "umac-128-etm@openssh.com"
+    "hmac-sha2-256"
+  ];
+
   # First installation on NixOS 27.05; never bump on rebuild.
   system.stateVersion = "27.05";
 

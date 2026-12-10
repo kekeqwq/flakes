@@ -32,7 +32,7 @@ let
 
     status=$(${tailscale} status --json) || exit 0
     running=$(printf '%s\n' "$status" | ${jq} -r '.BackendState == "Running" and .TUN == true')
-    tunnel= surface= home_route=
+    tunnel= home_route=
     if [[ "$running" == true ]]; then
       self=$(printf '%s\n' "$status" | ${jq} -er '.Self.TailscaleIPs | map(select(contains(":"))) | first') || exit 0
       path=$(/sbin/route -n get -inet6 ${dns} 2>/dev/null) || exit 0
@@ -40,9 +40,6 @@ let
       [[ "$tunnel" =~ ^utun[0-9]+$ ]] || exit 0
       /sbin/ifconfig "$tunnel" | /usr/bin/awk -v self="$self" '
         $1 == "inet6" && $2 == self { found=1 } END { exit !found }' || exit 0
-      surface=$(printf '%s\n' "$status" | ${jq} -r --arg name surface.${tailnet}. '
-        [.Peer[]? | select(.DNSName == $name) | .TailscaleIPs[]? | select(test("^100\\."))] | first // ""')
-      if ! [[ "$surface" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then surface=; fi
       if printf '%s\n' "$status" | ${jq} -e --arg name openwrt.${tailnet}. --arg subnet "$subnet" '
           any(.Peer[]?; (.DNSName | ascii_downcase) == $name and ((.PrimaryRoutes // []) | index($subnet)) != null)
         ' >/dev/null && ${tailscale} debug prefs | ${jq} -e '.RouteAll == true' >/dev/null; then
@@ -85,8 +82,20 @@ let
       printf '%s %s\n' "$desired" "$tunnel" > "$record"
     }
 
+    peer_ipv4() {
+      local ip
+      ip=$(printf '%s\n' "$status" | ${jq} -r --arg name "$1.${tailnet}." '
+        [.Peer[]? | select(.DNSName == $name) | .TailscaleIPs[]? | select(test("^100\\."))] | first // ""') || return 1
+      if [[ "$ip" =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$ip"; fi
+    }
+
     rc=0
-    reconcile surface -host "$surface" || rc=1
+    # Include offline peers: prepare replies before their first SSH connection.
+    for peer in surface rex-iphone rex-ipad; do
+      desired=
+      if [[ -n "$tunnel" ]]; then desired=$(peer_ipv4 "$peer") || { rc=1; continue; }; fi
+      reconcile "$peer" -host "$desired" || rc=1
+    done
     reconcile openwrt -net "$home_route" || rc=1
     exit "$rc"
   '';
