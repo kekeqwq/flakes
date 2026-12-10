@@ -13,7 +13,6 @@ in
     ./sunshine-output.nix
     ./storage.nix
     ./steam-arm64.nix
-    ./reset-lan-mirror.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
     # Test machine: verify the AC-disconnect wake comparator in the normal

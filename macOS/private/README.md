@@ -57,14 +57,10 @@ It verifies interface ownership using the Mac's Tailscale IPv6 address, skips
 existing routes, and leaves the subnet on the local network when at home.
 It does not toggle `accept-routes` or replace Surge's routes.
 
-OpenWrt's Peer Relay listener (UDP 40000, IPv4 and IPv6 WAN input to the
-router itself) and the Surface-only tailnet grant are administered separately
-from this Mac flake. To validate after deploying,
-use a non-home network with Surge Enhanced Mode enabled: verify SSH and Rex
-via `surface.tail5e192.ts.net`, check `tailscale ping/status` for a direct path
-or the OpenWrt peer relay, and check SSH via the current `192.168.2.x` address.
-Then confirm that the subnet still uses the LAN back at home. A successful
-DNS lookup alone does not verify the connection path.
+The [root README’s network inventory](../../readme.org) records the manually
+maintained OpenWrt Peer Relay and Nikki bypass, tailnet policy, Surge profile,
+and the external/LAN verification steps. These are not recreated by a Darwin
+rebuild.
 
 ## Original sudo Touch ID deployment (reference)
 

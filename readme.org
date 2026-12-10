@@ -1,3 +1,67 @@
+* 家庭网络、Tailscale 与 Rex：Nix 之外的配置
+
+目标：家里优先 LAN 直连；外面仍用同一个 =.ts.net= 地址，能公网直连就直连，
+否则尝试家里的 OpenWrt Peer Relay，最后由 Tailscale 公共 DERP 兜底。
+原有 OpenWrt =192.168.2.0/24= 子网路由是另一条独立的兜底路径，不要用中继替换它。
+
+** Nix 管理到哪里
+
+- [[file:System/Common/tailscale.nix][共享 Tailscale 模块]]管理 macOS / Linux 的 daemon；Linux 开放 Tailscale UDP，
+  [[file:hosts/surface/default.nix][Surface]] 因当前内核没有 TUN 使用 userspace networking。Nix 不代替设备登录或管理 tailnet。
+- [[file:macOS/private/tailscale-routes.nix][macOS 路由模块]]只为 =tail5e192.ts.net= 配置 IPv6 MagicDNS 专用 resolver，
+  并在外网按需补 Surface IPv4 主机路由和已批准的家庭子网路由；在家保留 LAN 直达，不改 Surge 全局 DNS，
+  不开关 =accept-routes=。
+- [[file:NixOS/server/rex.nix][Linux Rex 模块]]管理用户服务。Rex 用普通 SSH，不用 Tailscale SSH，
+  不给 Surface 转发公网 SSH 或 Rex 端口。
+
+** OpenWrt：手工配置，需单独私有备份
+
+- PPPoE/WAN、DHCP、LAN 及 Nikki 均由路由器本身管理。公网 IPv4/IPv6 可随拨号变化，
+  Surface 的 LAN 地址也由 DHCP 分配；不要把现场测到的地址硬编码进客户端。
+- OpenWrt 的 =tailscale= 服务设为开机启动，已在同一 tailnet 登记。daemon 持久状态中保留
+  ~--advertise-routes=192.168.2.0/24~ 和 ~--relay-server-port=40000~；子网通告需要在 tailnet 后台批准。
+  不为了启用中继而覆盖现有的子网通告或重置设备登录。
+- =/etc/config/firewall= 中的 =firewall.flakes_tailscale_peer_relay= 是 WAN 入站规则：
+  ~src=wan~、~proto=udp~、~dest_port=40000~、~target=ACCEPT~，IPv4/IPv6 均可，
+  目的地是路由器自己，不是 DNAT/端口转发。Nikki 保留路由器本机 =services/tailscale= 的 cgroup 直出。
+- =/etc/nftables.d/80-flakes-surface-tailscale.nft= 由 fw4 持久加载。它在 =br-lan= 按 Surface 已确认的
+  Wi-Fi MAC 匹配家庭 IPv4 子网的 UDP 源端口 =41641=，排除 UDP 目的端口 =53= 和 Nikki fake-IP 段 =198.18.0.0/16=；
+  以 ~priority mangle - 2~ 在 Nikki 的 prerouting 之前设 =DSCP 4=，让 Nikki 走原生 WAN。
+  不要改成全 LAN 或固定 DHCP 地址的直出规则。
+  MAC 变更时先核对网卡和 DHCP 租约；升级 fw4/Nikki 后用 =fw4 check=、
+  =nft list chain inet fw4 flakes_surface_tailscale_dscp= 与 Nikki 的 =bypass_dscp= 验证。
+  已通过防火墙 reload 并观察到命中、Surface 通告家中公网端点；写入该文件后尚未做冷重启验收。
+
+** Tailnet、SSH 与客户端：手工维护
+
+- MBA、Surface、OpenWrt 和 iPad 各自登录同一 tailnet；设备登记、MagicDNS、子网批准、ACL/grants 和
+  每台设备的持久状态不在 Nix。MBA 接受已批准的 OpenWrt 子网路由（~tailscale set --accept-routes=true~）；
+  这不是选用 Exit Node。iPad 保持 Tailscale 开启，不选 Exit Node。
+- 已验证 Surface 的 Peer Relay grant：=tailscale.com/cap/relay=，=src= 是被访问的目标设备 Surface，
+  =dst= 是 OpenWrt 中继，不把发起连接的 iPad 填进 =src=。如果也要给 MBA 家庭中继兜底，先核对后台是否已把
+  MBA 加入 =src=；目前未确认。此 grant 不代替允许普通 SSH 的访问策略。
+- Rex 目标用 =ssh://keke@surface.tail5e192.ts.net= 或 =ssh://keke@mba.tail5e192.ts.net=。
+  SSH 私钥、本地 =~/.ssh/config=、固定的主机密钥记录（=known_hosts=）和 Rex UI 保存的连接需单独维护；
+  新端点先通过可信途径校验主机指纹，不关闭 SSH 主机密钥检查。目标机器必须在线。
+
+** MBA 的 Surge 与验收
+
+- 当前私有 profile 是 =~/Library/Application Support/Surge/Profiles/KK.conf=，由 Surge 自己管理，
+  不进 Git 或 Nix store。迁移时私下备份并恢复原 profile、订阅和授权；保留现有 TUN exclusions 和 DIRECT 规则，
+  不为修 MagicDNS 或 Tailscale 而整批删 exclusions，否则可能拖慢原有 =192.168.2.0/24= 兜底。
+  在家可关 Surge；外网日常保持 Enhanced Mode，勿把关闭它当长期修复。
+- 外网验证：用 =tailscale ping surface.tail5e192.ts.net= 和 =tailscale status= 看实际走公网直连、
+  =peer-relay= 或 =DERP=，再用 Rex 验证真实连接，并单独测试当前 =192.168.2.x= 的 SSH。
+  回家用 =route -n get= 验证子网回到物理 LAN。DNS 能解析不代表 Rex 或 UDP 路径正常。
+  路由器侧可用 =tailscale debug peer-relay-sessions= 查看实时会话和双向转发计数。
+- 路由器重拨或换网后如果走慢路径，先检查端点是否已更新。一次现场对照中，Mac 短暂关闭 Enhanced Mode，
+  运行 =tailscale debug restun= 并等直连建立，再恢复 Enhanced Mode、重新探测，最终在 Surge 开启时仍以
+  约 20–32 ms 公网直连。已实测过 OpenWrt Peer Relay 双向转发，但不保证每个外网能稳定建立 UDP；
+  此操作是排障手段，不是已证实的永久修复。不要把某次公网地址或延迟当成配置。
+
+只在私有备份中保存 OpenWrt 的系统配置、WAN 凭据、Nikki 配置/订阅、路由器和客户端的 Tailnet 状态，
+以及 Surge profile 和 SSH 私钥。本文记录配置归属和恢复时应核对的项目，不是明文备份。
+
 * Clean Iptables..
 #+begin_src shell
   iptables -F
