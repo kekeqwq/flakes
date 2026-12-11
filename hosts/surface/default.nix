@@ -75,8 +75,12 @@ in
     power.disableUnusedQce = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
+    # Temporary Denali-only CXSD/AOSD comparator; default hardware flake remains stock.
+    power.gmuBindingTrial = true;
     # Release the idle protected playback graph before normal suspend.
     power.fullioDeepSuspendUser = "keke";
+    # Compare LPASS clock release only after the GMU/CX path is fixed.
+    power.fullioDeepWaitForWsaIdle = true;
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
     bluetoothAddress = "02:11:5A:AD:00:01";
@@ -142,5 +146,6 @@ in
     AllowSuspendThenHibernate = false;
   };
   boot.loader.timeout = 5;
-  boot.loader.systemd-boot.configurationLimit = 8;
+  # Keep the known-good Gen 30 entry when adding the next test generation.
+  boot.loader.systemd-boot.configurationLimit = 10;
 }
