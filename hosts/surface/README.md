@@ -4,6 +4,14 @@
 - **这是重装布局，不是原地 `nixos-rebuild switch` 转换。** 已安装系统没有 `surfacepool` 时，不要用这份配置 switch 或尝试启动新布局。先保留离盘备份和独立救援入口。
 - `7.4.0-rc4-Surface` 和匹配的 OpenZFS PR 构建用于当前验收。正式 7.4 和官方支持该内核的 OpenZFS 发布后，换 pin 并重跑启动与恢复验证，才作为长期日用基线。
 
+## `deep` 驻留试验（CXSD/AOSD）
+
+本测试主机在已用的 ACWake 配置上启用 `power.gmuBindingTrial` 与 `power.fullioDeepWaitForWsaIdle`。GMU 正常绑定后 GCC/GPUCC 完成同步、闲置域自然关断，Linux 能在入睡前释放 CX；FullIO 再等 WSA/VA 自然挂起，同一次跟踪确认 CX 和四笔 LPASS 请求均释放。单独修 GMU 不会使 CXSD/AOSD 增长。
+
+首次同时释放后，USB PHY、随后是盖子 GPIO，曾分别导致毫秒级提前唤醒。一次性对照用标准 `power/wakeup` 临时退出两个 USB 控制器和 `gpio-keys` 的唤醒许可，保留独立 PMIC 电源键，不断 USB 电、不改永久策略。实睡 **372.982 秒**，电源键唤醒；CXSD **285.095 秒（76.44%）**、AOSD **279.550 秒（74.95%）**。醒后恢复三处权限、FullIO 和 Sunshine。只证明这一次持续驻留，尚未验收可复现性、常态唤醒或电池过夜。更细的边界与负对照见硬件仓库 README。
+
+从 `~/Repos/flakes` 按普通流程重建；`surface` 输入锁钉在公开的硬件提交和 NAR 哈希。这里发布的是源码及结果说明，不是私有固件、UKI 或原始回执。
+
 ## 磁盘与密钥
 
 | GPT 分区            | 用途                                                             |
