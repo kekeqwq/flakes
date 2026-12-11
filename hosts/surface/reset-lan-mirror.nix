@@ -4,7 +4,10 @@
   systemd.services.denali-reset-lan-mirror = {
     description = "Mirror new Surface kernel journal messages to the LAN diagnostic receiver";
     wantedBy = [ "multi-user.target" ];
-    after = [ "NetworkManager.service" "systemd-journald.service" ];
+    after = [
+      "NetworkManager.service"
+      "systemd-journald.service"
+    ];
     conflicts = [ "denali-reset-kernel-mirror.service" ];
     path = [ pkgs.systemd ];
     serviceConfig = {
@@ -17,7 +20,10 @@
       ProtectSystem = "strict";
       ProtectHome = true;
       PrivateTmp = true;
-      RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" ];
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+      ];
       IPAddressDeny = "any";
       IPAddressAllow = "192.168.2.1/32";
     };

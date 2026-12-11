@@ -192,11 +192,18 @@ assert builtins.all (name: !(builtins.elem name names)) excluded;
 assert builtins.all (p: lib.meta.availableOn surface.pkgs.stdenv.hostPlatform p) packages;
 assert builtins.isString cfg.system.build.toplevel.drvPath;
 assert builtins.isString cfg.system.build.uki.drvPath;
-pkgs.runCommand "surface-formal-desktop-boundaries" {
-  nativeBuildInputs = [ pkgs.python3 pkgs.zstd pkgs.cpio pkgs.kmod ];
-} ''
-  bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
-  bash ${./surface-cryptroot-attach.sh} ${../hosts/surface/cryptroot-attach.sh}
-  python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
-  touch "$out"
-''
+pkgs.runCommand "surface-formal-desktop-boundaries"
+  {
+    nativeBuildInputs = [
+      pkgs.python3
+      pkgs.zstd
+      pkgs.cpio
+      pkgs.kmod
+    ];
+  }
+  ''
+    bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
+    bash ${./surface-cryptroot-attach.sh} ${../hosts/surface/cryptroot-attach.sh}
+    python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
+    touch "$out"
+  ''

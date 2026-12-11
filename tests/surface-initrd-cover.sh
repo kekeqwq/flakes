@@ -3,9 +3,11 @@ set -euo pipefail
 initrd=$1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-zstd -dc < "$initrd" | cpio -it --quiet > "$tmp/list"
+zstd -dc <"$initrd" | cpio -it --quiet >"$tmp/list"
 for m in surface_aggregator surface_aggregator_registry surface_aggregator_hub surface_hid_core surface_hid; do
-	grep -Eq "/$m\\.ko(\\.(zst|xz|gz))?$" "$tmp/list" || { echo "missing initrd input driver: $m" >&2; exit 1; }
+	grep -Eq "/$m\\.ko(\\.(zst|xz|gz))?$" "$tmp/list" || {
+		echo "missing initrd input driver: $m" >&2; exit 1
+	}
 done
 # These enumerators have separate modaliases; modprobe surface_hid alone
 # cannot discover them. Test the actual depmod alias index used by udev.
@@ -13,7 +15,7 @@ mapfile -t aliases < <(grep '/modules.alias.bin$' "$tmp/list")
 [[ ${#aliases[@]} == 1 ]]
 moddir=${aliases[0]%/modules.alias.bin}
 [[ $moddir == nix/store/*/lib/modules/* ]]
-(cd "$tmp" && zstd -dc < "$initrd" | cpio -id --quiet "$moddir/modules.*.bin")
+(cd "$tmp" && zstd -dc <"$initrd" | cpio -id --quiet "$moddir/modules.*.bin")
 root="$tmp/${moddir%/lib/modules/*}"
 release=${moddir##*/}
 check_alias() {
