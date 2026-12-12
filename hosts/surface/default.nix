@@ -130,12 +130,39 @@ in
   # The kernel default also applies before systemd runs; an unsupported
   # deep mode must not silently fall back to s2idle in systemd-sleep.
   boot.kernelParams = [ "mem_sleep_default=deep" ];
-  # After the long AC wake failure logind kept requesting sleep with the lid
-  # still closed. Use an explicit power-key request on AC or when docked
-  # until the resume path is qualified. Keep undocked battery lid suspend.
+  # Closing the Type Cover should not initiate suspend, on AC or on battery.
+  # Keep the shared short power-key action (suspend) and idle action (ignore).
   services.logind.settings.Login = {
+    HandleLidSwitch = lib.mkForce "ignore";
     HandleLidSwitchExternalPower = lib.mkForce "ignore";
     HandleLidSwitchDocked = lib.mkForce "ignore";
+  };
+  # Reapply the tested device-level permissions before each suspend, even
+  # after driver rebind. Do not touch shared IRQs, USB power or the PMIC key.
+  systemd.services.denali-power-key-wake = {
+    description = "Prepare Surface suspend with PMIC power-key wake";
+    requiredBy = [ "systemd-suspend.service" ];
+    before = [ "systemd-suspend.service" ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -eu
+      key=/sys/bus/platform/drivers/pm8941-pwrkey/c42d000.spmi:pmic@0:pon@1300:pwrkey/power/wakeup
+      if [[ ! -r "$key" || $(<"$key") != enabled ]]; then
+        echo "Surface PMIC power-key wake is not enabled; refusing suspend" >&2
+        exit 1
+      fi
+      devices=(/sys/bus/platform/devices/{a600000.usb,a800000.usb,gpio-keys}/power/wakeup)
+      for wakeup in "''${devices[@]}"; do
+        if [[ ! -w "$wakeup" ]]; then
+          echo "Missing Surface wake attribute: $wakeup" >&2
+          exit 1
+        fi
+      done
+      for wakeup in "''${devices[@]}"; do
+        printf 'disabled\n' >"$wakeup"
+        [[ $(<"$wakeup") == disabled ]]
+      done
+    '';
   };
   systemd.sleep.settings.Sleep = {
     AllowSuspend = true;
