@@ -251,7 +251,11 @@ assert
   c.home-manager.users.keke.programs.swaylock.settings.image
   == "${import ../NixOS/desktop/wallpaper.nix}";
 assert builtins.getContext c.home-manager.users.keke.programs.swaylock.settings.image != { };
-assert c.home-manager.users.keke.systemd.user.services ? snipaste;
+assert !c.my.desktop.snipaste.enable;
+assert !(c.home-manager.users.keke.systemd.user.services ? snipaste);
+assert lib.all (
+  p: !(builtins.elem (p.pname or (p.name or "")) [ "snipaste" "pin-clipboard" ])
+) c.home-manager.users.keke.home.packages;
 assert lib.hasInfix "screenshot-path null" (builtins.readFile ../NixOS/desktop/niri/config.kdl);
 assert !off.home-manager.users.keke.programs.ghostty.enable;
 assert !off.home-manager.users.keke.programs.wezterm.enable;

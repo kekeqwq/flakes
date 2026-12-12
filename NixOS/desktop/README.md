@@ -171,7 +171,7 @@ black frames cannot be promised away.
 
 ## Clipboard capture and idle lock
 
-Snipaste starts with the x86_64 Linux graphical session. Niri captures native
+Snipaste is opt-in on x86_64 Linux (`my.desktop.snipaste.enable = true`) while the upstream AppImage download is unreliable. If enabled it starts with the graphical session. Niri captures native
 Wayland regions/windows/screens directly to the clipboard without saving PNGs;
 see `System/Common/desktop/SCREENSHOTS.md` for Pi/Telegram paste shortcuts and
 macOS equivalents. Win+L locks immediately. The Niri-only idle timer is 300

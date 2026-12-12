@@ -2,8 +2,8 @@
 {
   options.my.desktop.snipaste.enable = lib.mkOption {
     type = lib.types.bool;
-    default = true;
-    description = "Include the x86-64 Linux Snipaste app, tray service and clipboard binding.";
+    default = false;
+    description = "Opt in to the x86-64 Linux Snipaste app, tray service and clipboard binding (the upstream AppImage download is unreliable).";
   };
   # Shared graphical programs only. Merely importing Common must not install
   # these on a headless Linux server.
