@@ -41,6 +41,11 @@
   iPhone（=rex-iphone=）和 iPad（=rex-ipad=）用 Rex 内置 Tailscale，不需要为 Rex 同时开启 iOS 系统 VPN。
   iOS 此模式只覆盖 Rex 内访问，不会给其他 App 提供 tailnet，也不要求 iOS 提供入站 SSH 或 Rex 服务。
   只在核对节点归属、确认替代连接可用后，才从后台清理旧 Rex 或临时节点。
+- PC（=pc=）也使用系统级 Tailscale；[[file:hosts/pc/default.nix][PC 的 NixOS 配置]]继承 Tailscale 和普通 SSH 服务。
+  日常用 =ssh keke@pc.tail5e192.ts.net=。已验证 LAN 上的 Tailscale 直连、SSH 登录和 Rex CLI 能列出 PC 的会话；
+  PC 上 Tailscale 和 SSH 均为开机启用。未做离网验收。
+  如果要求 PC 不因设备密钥过期而掉线，在 Tailscale 后台只给常驻的 =pc= 禁用密钥过期。
+  PC 已加入下方 grant 的 ~src~，并在 OpenWrt 收到的策略中核实了这项授权。
 - 设备登记、MagicDNS、子网批准、ACL/grants 和设备持久状态不在 Nix。MBA 接受已批准的 OpenWrt 子网路由
   （~tailscale set --accept-routes=true~）；这不是选用 Exit Node。OpenWrt 不作为 Exit Node。
 - 已验证的 =tailscale.com/cap/relay= grant 如下。两端中至少一端命中 ~src~ 即可尝试中继；不用额外列 iOS 节点。
@@ -48,7 +53,7 @@
 
 #+begin_src json
 {
-  "src": ["100.111.124.59", "100.98.146.117"],
+  "src": ["100.111.124.59", "100.98.146.117", "100.127.127.64"],
   "dst": ["100.75.211.82"],
   "app": { "tailscale.com/cap/relay": [] }
 }
