@@ -216,7 +216,7 @@ pkgs.runCommand "surface-formal-desktop-boundaries"
   }
   ''
     bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
-    bash ${./surface-cryptroot-attach.sh} ${../hosts/surface/cryptroot-attach.sh}
+    bash ${./surface-cryptroot-attach.sh} ${../NixOS/server/luks-attach-with-recovery.sh}
     python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
     touch "$out"
   ''

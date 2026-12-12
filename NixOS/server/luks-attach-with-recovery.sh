@@ -1,4 +1,4 @@
-# Run inside the generated cryptroot oneshot, before its dependent jobs see a
+# Run inside the generated cryptsetup oneshot, before its dependent jobs see a
 # failure. Both credential prompts belong to systemd; never read stdin here.
 set -eu
 native=$1 name=$2 device=$3 opts=$4

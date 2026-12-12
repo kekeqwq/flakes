@@ -13,7 +13,7 @@ let
   # This adapter handles only the tested Surface crypttab contract. Fail the
   # build rather than silently dropping future keyfile/header/activation flags.
   opts = "tries=0,fido2-device=auto,fido2-pin=no,fido2-up=yes,fido2-uv=no,token-timeout=${toString luks.fido2.deviceTimeoutSeconds}s";
-  attach = pkgs.writeShellScript "surface-cryptroot-attach" (builtins.readFile ./cryptroot-attach.sh);
+  attach = pkgs.writeShellScript "surface-cryptroot-attach" (builtins.readFile ../../NixOS/server/luks-attach-with-recovery.sh);
   checkedAttach =
     pkgs.runCommand "surface-checked-cryptroot-attach"
       {

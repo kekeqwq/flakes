@@ -120,6 +120,13 @@
       };
 
       nixosConfigurations.deck = mkNixos { modules = [ ./hosts/deck ]; };
+      nixosConfigurations.pc = mkNixos { modules = [ ./hosts/pc ]; };
+      # A standalone installer; do not inherit installed-host users or disk layout.
+      nixosConfigurations.pc-live = lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [ ./hosts/pc-live ];
+      };
+      packages.x86_64-linux.pc-live-iso = self.nixosConfigurations.pc-live.config.system.build.isoImage;
       nixosConfigurations.surface = mkNixos {
         system = "aarch64-linux";
         modules = [ ./hosts/surface ];
