@@ -364,11 +364,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1796955874,
-        "narHash": "sha256-Cp9flll0WlGs+JNiJbSKSEmRm5LSktk0iMPLIYk7Ba8=",
+        "lastModified": 1797014148,
+        "narHash": "sha256-CD+YS1bJV1eLyLaPx2uViPKD0oXUYyfK4SnZ4EzAdhw=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "fcfc24a6d8662cc14837411e5a2bcfbe2161bf2f",
+        "rev": "6d57cd7c390736b607dd1f33c30d4eae94edd86a",
         "type": "github"
       },
       "original": {
@@ -410,10 +410,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1796942446,
-        "narHash": "sha256-KsOwNKgwyN/2gPp7ucww8malXXGE/hk6cSiOkctJdao=",
+        "lastModified": 1797033738,
+        "narHash": "sha256-Di5UsftYILzeRBISrX6zw61P/5tYTLnbjQ4LogGDc9I=",
         "type": "tarball",
-        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.2-snapshot.3133.tar.gz"
+        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.2-snapshot.3175.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -463,11 +463,11 @@
         "spotx-bash": "spotx-bash"
       },
       "locked": {
-        "lastModified": 1796871997,
-        "narHash": "sha256-bHKkV8olOt8h6TzfQO6Af0xTRVBRiqTXnomtsJVGzeQ=",
+        "lastModified": 1797001863,
+        "narHash": "sha256-ngrgdC6DFju7hEjN4Q1OcA3upXJBZGV9J9T1ghDswOE=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
-        "rev": "1d7750d4244679b1225694482e285d8626ae778a",
+        "rev": "e0c57f0455f07234951e60fe679bcc983b5d5399",
         "type": "github"
       },
       "original": {
