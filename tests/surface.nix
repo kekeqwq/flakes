@@ -37,6 +37,13 @@ assert lib.any (
   patch: patch.name == "denali-lpass-fsgen-pm-order"
 ) cfg.boot.kernelPackages.kernel.kernelPatches;
 assert cfg.boot.kernelPackages.kernel.modDirVersion == "7.4.0-rc4-Surface";
+assert lib.all (name: lib.any (patch: patch.name == name) cfg.boot.kernelPackages.kernel.kernelPatches) [
+  "denali-deep-ac-wake-comparison"
+  "denali-adreno-gmu-driver-v2-build-only"
+];
+assert builtins.elem "qcom_glink_smem.denali_deep_ac_wake_compare=1" cfg.boot.kernelParams;
+assert cfg.surface.devices.denali.power.fullioDeepWaitForWsaIdle;
+assert lib.hasInfix "--wait-wsa-idle" cfg.systemd.services.systemd-suspend.serviceConfig.ExecStartPre;
 assert cfg.boot.initrd.supportedFilesystems.zfs;
 assert cfg.boot.supportedFilesystems.zfs;
 assert cfg.boot.zfs.package.drvPath == cfg.boot.zfs.modulePackage.drvPath;

@@ -6,7 +6,7 @@
 
 ## `deep` 驻留试验（CXSD/AOSD）
 
-本测试主机在已用的 ACWake 配置上启用 `power.gmuBindingTrial` 与 `power.fullioDeepWaitForWsaIdle`。GMU 正常绑定后 GCC/GPUCC 完成同步、闲置域自然关断，Linux 能在入睡前释放 CX；FullIO 再等 WSA/VA 自然挂起，同一次跟踪确认 CX 和四笔 LPASS 请求均释放。单独修 GMU 不会使 CXSD/AOSD 增长。
+实测过的 ACWake + GMU 补丁栈并入正式 `7.4.0-rc4-Surface`，主机保留 ACWake 启动参数和 `power.fullioDeepWaitForWsaIdle`，不再选择带实验后缀的内核。GMU 正常绑定后 GCC/GPUCC 完成同步、闲置域自然关断，Linux 能在入睡前释放 CX；FullIO 再等 WSA/VA 自然挂起，同一次跟踪确认 CX 和四笔 LPASS 请求均释放。单独修 GMU 不会使 CXSD/AOSD 增长。正式命名的内核仍待原生构建和重启回归；昨夜数据来自相同补丁栈的实验内核。
 
 首次同时释放后，USB PHY、随后是盖子 GPIO，曾分别导致毫秒级提前唤醒。一次性对照用标准 `power/wakeup` 临时退出两个 USB 控制器和 `gpio-keys` 的唤醒许可，保留独立 PMIC 电源键，不断 USB 电、不改永久策略。实睡 **372.982 秒**，电源键唤醒；CXSD **285.095 秒（76.44%）**、AOSD **279.550 秒（74.95%）**。醒后恢复三处权限、FullIO 和 Sunshine。后续用相同唤醒设置，2026-12-12 **00:35:59 → 08:27:09** 接电实睡 **7 小时 51 分 7 秒**，唯一一次挂起成功，按实体电源键（PMIC IRQ236）唤醒。醒后 CXSD 累计 **6:39:47**、AOSD 累计 **6:32:43**（19.2 MHz）；无同 boot 睡前快照，不计算单夜增量或百分比，不是电池续航或 VBUS 断电验收。
 

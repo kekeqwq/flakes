@@ -15,9 +15,6 @@ in
     ./steam-arm64.nix
     inputs.surface.nixosModules.default
     inputs.surface.nixosModules.denali-qce-experiment
-    # Test machine: verify the AC-disconnect wake comparator in the normal
-    # host configuration while retaining Gen 30 as the verified rollback.
-    inputs.surface.nixosModules.denali-deep-ac-wake-comparison
     inputs.surface.nixosModules.denali-zfs-mainline
     inputs.surface.nixosModules.fullio-reference-render
     inputs.surface.nixosModules.fullio-reference-clock-audit
@@ -75,11 +72,9 @@ in
     power.disableUnusedQce = true;
     power.disableUnusedUfsIce = true;
     power.cpuThermalGuard = true;
-    # Temporary Denali-only CXSD/AOSD comparator; default hardware flake remains stock.
-    power.gmuBindingTrial = true;
-    # Release the idle protected playback graph before normal suspend.
+    # Release the idle protected playback graph and wait for WSA runtime
+    # suspend before deep, without changing the speaker protection path.
     power.fullioDeepSuspendUser = "keke";
-    # Compare LPASS clock release only after the GMU/CX path is fixed.
     power.fullioDeepWaitForWsaIdle = true;
     privateFirmwareDirectory = "/var/lib/surface-firmware";
     # This device lacks an accessible factory Bluetooth address.
@@ -129,7 +124,7 @@ in
   hardware.deviceTree.package = lib.mkOverride 60 dailyBoot.dtbs;
   # The kernel default also applies before systemd runs; an unsupported
   # deep mode must not silently fall back to s2idle in systemd-sleep.
-  boot.kernelParams = [ "mem_sleep_default=deep" ];
+  boot.kernelParams = dailyBoot.kernelParams ++ [ "mem_sleep_default=deep" ];
   # Closing the Type Cover should not initiate suspend, on AC or on battery.
   # Keep the shared short power-key action (suspend) and idle action (ignore).
   services.logind.settings.Login = {
