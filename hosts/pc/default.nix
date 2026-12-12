@@ -3,6 +3,7 @@
   imports = [
     ../../NixOS/desktop/baseline.nix
     ./storage.nix
+    ./llama.nix
   ];
 
   networking.hostName = "pc";
