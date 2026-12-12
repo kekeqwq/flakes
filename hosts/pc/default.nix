@@ -5,6 +5,9 @@
     ./storage.nix
   ];
 
+  # The upstream AppImage download is unreliable during installation.
+  my.desktop.snipaste.enable = false;
+
   networking.hostName = "pc";
   networking.networkmanager.enable = true;
 

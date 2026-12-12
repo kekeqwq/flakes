@@ -52,7 +52,7 @@ let
                     map-to-output ${builtins.toJSON config.my.desktop.niri.touchOutput}
                 }
               '')
-              (lib.optionalString pkgs.stdenv.hostPlatform.isx86_64 ''
+              (lib.optionalString (config.my.desktop.snipaste.enable && pkgs.stdenv.hostPlatform.isx86_64) ''
                 F3 hotkey-overlay-title="Pin clipboard with Snipaste" {
                     spawn "${lib.getExe (import ./pin-clipboard.nix { inherit pkgs; })}"
                 }
