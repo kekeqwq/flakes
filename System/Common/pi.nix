@@ -1,6 +1,7 @@
 {
   config,
   pkgs,
+  lib,
   inputs,
   ...
 }:
@@ -133,6 +134,15 @@ in
         theme = "catppuccin-latte/catppuccin-mocha";
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
+        # Leave a buffer for large tool batches in the PC's 384K window.
+        # Only these two local model IDs get a shorter retained tail.
+        compaction.modelOverrides = lib.genAttrs [
+          "llama.cpp/qwen4-daslab"
+          "llama.cpp/qwen4-atomic"
+        ] (_: {
+          reserveTokens = 131072;
+          keepRecentTokens = 12288;
+        });
       };
       extensions = [ ];
     };

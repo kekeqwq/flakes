@@ -4,10 +4,14 @@
 
 | Pi 中的模型 | 文件 | batch / ubatch |
 |---|---|---|
-| `qwen4-daslab`（主力） | DASLab GSQ-RCO `IQ3_XXS` + BF16 n-gram 表 | 2048 / 512 |
+| `qwen4-daslab`（主力） | DASLab GSQ-RCO `IQ3_XXS` + BF16 n-gram 表 | 2048 / 256 |
 | `qwen4-atomic` | AtomicChat v6 `AD-IQ3_S` + Repair LoRA | 2048 / 512 |
 
-两个日用 preset 均为 98,304 tokens（96K）、单并发、Flash Attention、Q8_0 K/V。DASLab 全部 MoE 专家层在 GPU，AtomicChat 留 12 层在 CPU。PC 上 `llama-fit-params` 分别估算约 14.89 / 14.33 GiB 显存（不含桌面等开销，尚未实运行验证）。额外的 RAM prompt cache 上限为 1 GiB，不是活动上下文的上限。GGUF/PLE 在 NVMe 上用 mmap 懒加载；KV cache 不配置 SSD swap。按 Pi 1.10 默认配置，约 80K 触发自动压缩，保留最近约 20K 原文。曾有旧会话压缩后的实际请求仍达 72,139 tokens，超过 64K；若旧会话依然超出 96K，先在更大窗口的模型上用 `/compact`。重启模型会清空 PC 的活跃缓存，不会删除客户端会话记录。
+两个日用 preset 均为 393,216 tokens（384K）、单并发、Flash Attention、Q8_0 K / Q4_0 V。DASLab / AtomicChat 分别留 12 / 20 层 MoE 专家在 CPU。PC 上 `llama-fit-params` 分别估算约 14.71 / 14.68 GiB 显存，不含桌面和实际负载峰值。旧会话压缩后仍有 72,139-token 请求，且 96K 下连续工具调用很快又超过 75K，因此恢复较宽窗口，不把它填满当作日常目标。
+
+`System/Common/pi.nix` 只对这两个 `llama.cpp` 模型设置 128K 压缩预留量（384K 下越过 256K 触发）以及约 12K 的原文保留目标。Pi 按消息边界和自身估算压缩，这不是单条工具输出的硬限额。处理大文件时应分段读取，让工具返回命中的行或摘要，而不是整份输出。模型用量更新前不要直接把已经超过旧窗口的请求发给旧实例。
+
+额外的 RAM prompt cache 上限为 4 GiB，用于复用提示状态，不是活动上下文上限，也不保证整个长前缀都能命中。GGUF/PLE 继续在 NVMe 上用 mmap 懒加载；不把正在使用的 KV 放到 SSD 或系统 swap，也不启用写入用户提示状态的磁盘 slot 快照。重启模型会清空 PC 的活跃缓存，不会删除客户端会话记录。
 
 两个模型各启用厂商对应的 BF16 `mmproj`（约 903 MB），视觉投影先在 CPU 运行，避免挤占 384K 的 GPU 缓存。支持图片输入、文字输出，不是生图。两套权重加视觉组件约 89.4 GB；已有主权重时可用 `pc-llama-fetch-models --vision-only` 只下载视觉组件。以 `keke` 运行下载命令；脚本固定 Hugging Face revision 和 SHA-256，可续传，校验后才将文件移到最终位置。模型在 `~/.local/share/pc-llama/models`，不进 Git 或 Nix store。若完成下载前已激活系统，下载结束后执行 `sudo systemctl start pc-llama`。下载未齐时服务不会启动。校验失败应先检查具体 `.part` 文件，不删除已通过校验的分片。
 
