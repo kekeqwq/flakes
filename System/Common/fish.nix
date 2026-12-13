@@ -12,7 +12,29 @@
   environment.shells = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin [ pkgs.fish ];
 
   myuser.hm = {
-    home.packages = [ pkgs.starship ];
+    programs.starship = {
+      enable = true;
+      enableFishIntegration = true;
+      settings = {
+        # Explicitly place host identity first; keep all other default modules.
+        format = "$os$hostname$all";
+        os = {
+          disabled = false;
+          format = "[$symbol]($style) ";
+          style = "bold cyan";
+          symbols = {
+            Macos = "";
+            NixOS = "";
+          };
+        };
+        hostname = {
+          ssh_only = false;
+          trim_at = ".";
+          format = "[$hostname]($style) · ";
+          style = "bold cyan";
+        };
+      };
+    };
 
     # Fish 4.3 can freeze old defaults into unmanaged conf.d files. Keep the
     # declared setup, removing only files identified as that auto-migration.
@@ -51,7 +73,6 @@
         set -g fish_cursor_replace_one block
         set -g fish_cursor_replace block
         set -g fish_cursor_visual block
-        starship init fish | source
         alias ls="exa"
       '';
     };
