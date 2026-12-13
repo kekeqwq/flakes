@@ -1,0 +1,136 @@
+diff --git a/include/swaylock.h b/include/swaylock.h
+index f09d2b6..98f5877 100644
+--- a/include/swaylock.h
++++ b/include/swaylock.h
+@@ -148,6 +148,7 @@ struct swaylock_surface {
+ 	int32_t drift_x, drift_y;
+ 	uint32_t width, height;
+ 	uint32_t indicator_width, indicator_height;
++	uint32_t indicator_radius;
+ 	int32_t scale;
+ 	enum wl_output_subpixel subpixel;
+ 	enum wl_output_transform transform;
+diff --git a/render.c b/render.c
+index 70ba150..8c84cc6 100644
+--- a/render.c
++++ b/render.c
+@@ -72,6 +72,13 @@ static void timetext(struct swaylock_surface *surface, char **tstr, char **dstr)
+ 	setlocale(LC_TIME, prevloc);
+ }
+ 
++// Farthest corner distance of a text box centered horizontally on the ring;
++// used to fit the indicator ring snugly around the lock screen text.
++static double indicator_text_corner(double half_width, double top, double bottom) {
++	double extreme = fabs(top) > fabs(bottom) ? fabs(top) : fabs(bottom);
++	return sqrt(half_width * half_width + extreme * extreme);
++}
++
+ void render_frame_background(struct swaylock_surface *surface, bool commit) {
+ 	struct swaylock_state *state = surface->state;
+ 
+@@ -138,7 +145,8 @@ void render_frame(struct swaylock_surface *surface) {
+ 	if (surface->slide_dirty) render_frame_background(surface, true);
+ 	struct swaylock_state *state = surface->state;
+ 
+-	int arc_radius = state->args.radius * surface->scale;
++	int arc_radius = surface->indicator_radius > 0 ?
++		(int)surface->indicator_radius : state->args.radius * surface->scale;
+ 	int arc_thickness = state->args.thickness * surface->scale;
+ 	int buffer_diameter = (arc_radius + arc_thickness) * 2;
+ 
+@@ -146,6 +154,7 @@ void render_frame(struct swaylock_surface *surface) {
+ 	int buffer_height = surface->indicator_height;
+ 	int new_width = buffer_diameter;
+ 	int new_height = buffer_diameter;
++	int new_radius = arc_radius;
+ 
+ 	int subsurf_xpos;
+ 	int subsurf_ypos;
+@@ -164,7 +173,7 @@ void render_frame(struct swaylock_surface *surface) {
+ 			(state->args.radius + state->args.thickness);
+ 	} else {
+ 		subsurf_ypos = surface->height / 2 -
+-			(state->args.radius + state->args.thickness);
++			(arc_radius / surface->scale + state->args.thickness);
+ 	}
+ 
+ 	int32_t placed_x, placed_y;
+@@ -351,7 +360,7 @@ void render_frame(struct swaylock_surface *surface) {
+ 			x_l1 = (buffer_width / 2) -
+ 				(extents_l1.width / 2 + extents_l1.x_bearing);
+ 			y_l1 = (buffer_diameter / 2) +
+-				(fe_l1.height / 2 - fe_l1.descent) - arc_radius / 10.0f;
++				(fe_l1.height / 2 - fe_l1.descent) - font_size;
+ 
+ 			cairo_move_to(cairo, x_l1, y_l1);
+ 			cairo_show_text(cairo, text_l1);
+@@ -360,25 +369,52 @@ void render_frame(struct swaylock_surface *surface) {
+ 
+ 			/* Bottom */
+ 
+-			cairo_set_font_size(cairo, arc_radius / 6.0f);
++			cairo_set_font_size(cairo, font_size * 4.0 / 7.0);
+ 			cairo_text_extents(cairo, text_l2, &extents_l2);
+ 			cairo_font_extents(cairo, &fe_l2);
+ 			x_l2 = (buffer_width / 2) -
+ 				(extents_l2.width / 2 + extents_l2.x_bearing);
+ 			y_l2 = (buffer_diameter / 2) +
+-				(fe_l2.height / 2 - fe_l2.descent) + arc_radius / 3.5f;
++				(fe_l2.height / 2 - fe_l2.descent) - font_size * 0.10;
+ 
+ 			cairo_move_to(cairo, x_l2, y_l2);
+ 			cairo_show_text(cairo, text_l2);
+ 			cairo_close_path(cairo);
+ 			cairo_new_sub_path(cairo);
+-			draw_lock_status(cairo, buffer_width / 2.0, y_l2, arc_radius);
++			double status_half, status_top, status_bottom;
++			draw_lock_status(cairo, buffer_width / 2.0, y_l2,
++					buffer_diameter / 2.0, font_size,
++					&status_half, &status_top, &status_bottom);
+ 
+ 			if (new_width < extents_l1.width)
+ 				new_width = extents_l1.width;
+ 			if (new_width < extents_l2.width)
+ 				new_width = extents_l2.width;
+ 
++			// Fit the ring snugly around the measured text block. The layout
++			// is font-size driven, so the fitted radius is independent of the
++			// current ring size and the resize recursion below converges
++			// after a single extra pass.
++			if (state->args.font_size > 0) {
++				double fit = indicator_text_corner(
++						extents_l1.width / 2 + fabs(extents_l1.x_bearing),
++						y_l1 - fe_l1.ascent - buffer_diameter / 2.0,
++						y_l1 + fe_l1.descent - buffer_diameter / 2.0);
++				double corner = indicator_text_corner(
++						extents_l2.width / 2 + fabs(extents_l2.x_bearing),
++						y_l2 - fe_l2.ascent - buffer_diameter / 2.0,
++						y_l2 + fe_l2.descent - buffer_diameter / 2.0);
++				if (corner > fit) {
++					fit = corner;
++				}
++				corner = indicator_text_corner(status_half, status_top, status_bottom);
++				if (corner > fit) {
++					fit = corner;
++				}
++				int fitted = (int)(fit * 17.0 / 16.0 + 0.5);
++				fitted += surface->scale - (fitted % surface->scale);
++				new_radius = fitted;
++			}
+ 
+ 			cairo_set_font_size(cairo, font_size);
+ 		}
+@@ -477,10 +513,12 @@ void render_frame(struct swaylock_surface *surface) {
+ 	new_height += surface->scale - (new_height % surface->scale);
+ 	new_width += surface->scale - (new_width % surface->scale);
+ 
+-	if (buffer_width != new_width || buffer_height != new_height) {
++	if (buffer_width != new_width || buffer_height != new_height ||
++			new_radius != arc_radius) {
+ 		destroy_buffer(buffer);
+ 		surface->indicator_width = new_width;
+ 		surface->indicator_height = new_height;
++		surface->indicator_radius = new_radius;
+ 		render_frame(surface);
+ 		return;
+ 	}

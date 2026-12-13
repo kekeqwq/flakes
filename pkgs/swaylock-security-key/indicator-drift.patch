@@ -1,0 +1,70 @@
+diff --git a/include/swaylock.h b/include/swaylock.h
+index 0fbef7c..f09d2b6 100644
+--- a/include/swaylock.h
++++ b/include/swaylock.h
+@@ -145,6 +145,7 @@ struct swaylock_surface {
+ 	int events_pending;
+ 	bool configured;
+ 	bool frame_pending, dirty, slide_dirty;
++	int32_t drift_x, drift_y;
+ 	uint32_t width, height;
+ 	uint32_t indicator_width, indicator_height;
+ 	int32_t scale;
+diff --git a/main.c b/main.c
+index d2990b0..d749b17 100644
+--- a/main.c
++++ b/main.c
+@@ -22,6 +22,7 @@
+ #include "comm.h"
+ #include "key-auth-client.h"
+ #include "wallpaper-slide.h"
++#include "indicator-drift.h"
+ 
+ static bool key_auth_locked = false;
+ #include "log.h"
+@@ -2033,6 +2034,7 @@ int main(int argc, char **argv) {
+ 	// Re-draw once to start the draw loop
+ 	damage_state(&state);
+ 
++	indicator_drift_start(&state);
+ 	state.run_display = true;
+ 	bool slides_started = false;
+ 	while (state.run_display) {
+diff --git a/meson.build b/meson.build
+index 7ae075f..09a9623 100644
+--- a/meson.build
++++ b/meson.build
+@@ -112,6 +112,7 @@ sources = [
+ 	'key-auth-client.c',
+ 	'wallpaper-slide.c',
+ 	'lock-status.c',
++	'indicator-drift.c',
+ 	'log.c',
+ 	'loop.c',
+ 	'main.c',
+diff --git a/render.c b/render.c
+index 8ef4aa1..70ba150 100644
+--- a/render.c
++++ b/render.c
+@@ -8,6 +8,7 @@
+ #include "swaylock.h"
+ #include "wallpaper-slide.h"
+ #include "lock-status.h"
++#include "indicator-drift.h"
+ 
+ // glib might or might not have already defined MIN,
+ // depending on whether we have pixbuf or not...
+@@ -166,7 +167,12 @@ void render_frame(struct swaylock_surface *surface) {
+ 			(state->args.radius + state->args.thickness);
+ 	}
+ 
+-	wl_subsurface_set_position(surface->subsurface, subsurf_xpos, subsurf_ypos);
++	int32_t placed_x, placed_y;
++	indicator_drift_clamp(surface->width, surface->height, surface->scale,
++			&surface->drift_x, &surface->drift_y,
++			subsurf_xpos, subsurf_ypos, buffer_width, buffer_height,
++			&placed_x, &placed_y);
++	wl_subsurface_set_position(surface->subsurface, placed_x, placed_y);
+ 
+ 	struct pool_buffer *buffer = get_next_buffer(state->shm,
+ 			surface->indicator_buffers, buffer_width, buffer_height);

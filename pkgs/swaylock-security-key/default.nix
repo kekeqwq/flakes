@@ -9,6 +9,8 @@ swaylock-effects.overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [
     ./parallel-key-auth.patch
     ./wallpaper-slide.patch
+    ./indicator-drift.patch
+    ./indicator-fit.patch
   ];
   postPatch = (old.postPatch or "") + ''
     cp ${./key-auth-client.c} key-auth-client.c
@@ -17,6 +19,8 @@ swaylock-effects.overrideAttrs (old: {
     cp ${./wallpaper-slide.h} wallpaper-slide.h
     cp ${./lock-status.c} lock-status.c
     cp ${./lock-status.h} lock-status.h
+    cp ${./indicator-drift.c} indicator-drift.c
+    cp ${./indicator-drift.h} indicator-drift.h
     substituteInPlace key-auth-client.c \
       --replace-fail '@keyAuthHelper@' "$out/libexec/swaylock-key-auth"
   '';
@@ -32,6 +36,7 @@ swaylock-effects.overrideAttrs (old: {
     ${python3}/bin/python3 ${./client.test.py} ${./key-auth-client.c} ${./key-auth-client.h} "$CC"
     ${python3}/bin/python3 ${./loop.test.py} ${old.src}/loop.c ${old.src}/log.c ${old.src}/include "$CC"
     ${python3}/bin/python3 ${./lock-status.test.py} ../lock-status.c "$CC"
+    ${python3}/bin/python3 ${./indicator-drift.test.py} ../indicator-drift.h "$CC"
     runHook postCheck
   '';
   postInstall = (old.postInstall or "") + ''

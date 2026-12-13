@@ -1,7 +1,10 @@
 # Concurrent touch-only authentication for the shared locker
 
-This derives from the locked `swaylock-effects` package and preserves its UI and
-password backend. It is Linux-only and consumed by `NixOS/desktop/lock-screen.nix`.
+This derives from the locked `swaylock-effects` package and preserves its
+password backend. Its indicator ring drifts to a new random offset once per
+second (clamped so ring and text never leave the output) and is fitted
+snugly around the clock/date/status text; neither change affects
+authentication. It is Linux-only and consumed by `NixOS/desktop/lock-screen.nix`.
 It does not start a separate desktop unlock daemon or send signals to unlock.
 
 After ext-session-lock-v1 confirms acquisition, the compositor-facing locker

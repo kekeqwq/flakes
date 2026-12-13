@@ -69,10 +69,12 @@ static const char *power_status(void) {
 	return label;
 }
 
-void draw_lock_status(cairo_t *cr, double center, double date_baseline, double radius) {
+void draw_lock_status(cairo_t *cr, double center, double date_baseline,
+		double ring_center, double font, double *half_width,
+		double *top, double *bottom) {
 	const double pi = 3.14159265358979323846;
-	double size = radius * 0.14;
-	double y = date_baseline + radius * 0.20;
+	double size = font * 0.5;
+	double y = date_baseline + font * 0.60;
 	cairo_save(cr);
 	cairo_new_path(cr);
 	cairo_set_line_width(cr, size * 0.085);
@@ -87,12 +89,28 @@ void draw_lock_status(cairo_t *cr, double center, double date_baseline, double r
 	cairo_arc(cr, center, y + size * 0.28, size * 0.07, 0, 2 * pi);
 	cairo_fill(cr);
 	const char *text = power_status();
+	double text_half = 0, text_top = y, text_bottom = y;
 	if (*text) {
 		cairo_text_extents_t extents;
-		cairo_set_font_size(cr, radius * 0.105);
+		cairo_font_extents_t fe;
+		cairo_set_font_size(cr, font * 5.0 / 14.0);
 		cairo_text_extents(cr, text, &extents);
-		cairo_move_to(cr, center - extents.x_bearing - extents.width / 2, y + size * 1.75);
+		cairo_font_extents(cr, &fe);
+		double baseline = y + size * 1.8;
+		cairo_move_to(cr, center - extents.x_bearing - extents.width / 2, baseline);
 		cairo_show_text(cr, text);
+		text_half = extents.width / 2 + fabs(extents.x_bearing);
+		text_top = baseline - fe.ascent;
+		text_bottom = baseline + fe.descent;
 	}
 	cairo_restore(cr);
+
+	// Report the drawn box relative to the ring center: the lock vector spans
+	// [y - size/2, y + 0.65*size] and +/-0.47*size, the status text below it.
+	double icon_half = size * 0.47;
+	double icon_top = y - size * 0.5;
+	double icon_bottom = y + size * 0.65;
+	*half_width = icon_half > text_half ? icon_half : text_half;
+	*top = (icon_top < text_top ? icon_top : text_top) - ring_center;
+	*bottom = (icon_bottom > text_bottom ? icon_bottom : text_bottom) - ring_center;
 }
