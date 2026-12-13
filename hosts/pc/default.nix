@@ -23,6 +23,7 @@
   my.sunshine = {
     enable = true;
     capture = "HDMI-A-1";
+    proxy = false;
     settings.sunshine_name = "pc";
   };
 
