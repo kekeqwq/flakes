@@ -4,10 +4,10 @@
 
 | Pi 中的模型 | 文件 | batch / ubatch |
 |---|---|---|
-| `qwen4-daslab`（主力） | DASLab GSQ-RCO `IQ3_XXS` + BF16 n-gram 表 | 1024 / 256 |
-| `qwen4-atomic` | AtomicChat v6 `AD-IQ3_S` + Repair LoRA | 1024 / 256 |
+| `qwen4-daslab`（主力） | DASLab GSQ-RCO `IQ3_XXS` + BF16 n-gram 表 | 2048 / 512 |
+| `qwen4-atomic` | AtomicChat v6 `AD-IQ3_S` + Repair LoRA | 2048 / 512 |
 
-两个日用 preset 均为 393,216 tokens（384K，给实用的约 272K 会话留出余量）、单并发、Flash Attention、Q8_0 K / Q4_0 V。DASLab / AtomicChat 分别留 12 / 20 层 MoE 专家在 CPU，比 1M 档的 32 层少。PC 上 `llama-fit-params` 估算分别约 14.71 / 14.35 GiB 显存（不含桌面）。额外的 RAM prompt cache 上限为 1 GiB，不是活动上下文的上限。GGUF/PLE 在 NVMe 上用 mmap 懒加载；KV cache 不配置 SSD swap。建议在长会话接近上限前用 Pi `/compact`；重启模型会清空 PC 的活跃缓存，不会删除 MBA 的会话记录。
+两个日用 preset 均为 65,536 tokens（64K）、单并发、Flash Attention、Q8_0 K/V。DASLab 全部 MoE 专家层在 GPU，AtomicChat 留 12 层在 CPU。额外的 RAM prompt cache 上限为 1 GiB，不是活动上下文的上限。GGUF/PLE 在 NVMe 上用 mmap 懒加载；KV cache 不配置 SSD swap。按 Pi 1.10 默认配置，约 48K 触发自动压缩，保留最近约 20K 原文；迁移超过 64K 的旧会话前，先在较大窗口模型上用 `/compact`，必要时开新会话带摘要。重启模型会清空 PC 的活跃缓存，不会删除客户端会话记录。
 
 两个模型各启用厂商对应的 BF16 `mmproj`（约 903 MB），视觉投影先在 CPU 运行，避免挤占 384K 的 GPU 缓存。支持图片输入、文字输出，不是生图。两套权重加视觉组件约 89.4 GB；已有主权重时可用 `pc-llama-fetch-models --vision-only` 只下载视觉组件。以 `keke` 运行下载命令；脚本固定 Hugging Face revision 和 SHA-256，可续传，校验后才将文件移到最终位置。模型在 `~/.local/share/pc-llama/models`，不进 Git 或 Nix store。若完成下载前已激活系统，下载结束后执行 `sudo systemctl start pc-llama`。下载未齐时服务不会启动。校验失败应先检查具体 `.part` 文件，不删除已通过校验的分片。
 
@@ -16,6 +16,15 @@
 重启后 `pc-llama.service` 等 `/home` 数据集挂载，并在权重齐全时自动启动 router；不开机预加载权重。`pc-llama-serve.service` 在 Tailscale 就绪后确认或恢复 `https://pc.tail5e192.ts.net` 的 tailnet-only 入口。Serve 本身也将配置保存在 tailscaled 状态中。恢复只处理空配置，不覆盖其他规则，也不启用 Funnel。新 tailnet 若尚未启用 HTTPS，需按 Tailscale 提示先授权。客户端需有尾网对 PC 的 TCP 443 访问权限。
 
 MBA 的 Home Manager 会配置 Pi 内置 llama.cpp provider 的 URL `https://pc.tail5e192.ts.net`（不带 `/v1`）；不写 API 密钥，不覆盖任何其他凭据。激活后从 MBA 开 Pi，直接用 `/llama` 加载模型、用 `/model` 选择，不必登录 PC。限制同时驻留一个模型，切换时会重新加载权重。若 PC 仍在 LUKS 开机解锁界面，先按现有磁盘解锁流程解锁，模型服务不能先于系统和 ZFS 启动。用 `/props?model=<id>` 核对实际 `n_ctx`，并重新打开 Pi 的 `/llama` 刷新已有模型的上下文信息。验收应分别记录加载容量和长提示的首字时间、检索正确性、显存与系统内存峰值。
+
+## 64K 日用档对照
+
+在 PC 上用临时 loopback 实例比较旧 384K 与新 64K，保留读图配置及 Atomic Repair LoRA。相同 6,582-token 合成提示、96-token 输出；首字时间不含加载权重、Pi 工具或 thinking，缓存命中测试只变更结尾。显存为 64K 实例就绪时整卡占用，不代表 Sunshine 正在推流或长序列时的峰值。
+
+| 模型 | 未命中首字 384K → 64K | 命中首字 384K → 64K | 冷请求生成 384K → 64K | 64K 就绪显存 |
+|---|---:|---:|---:|---:|
+| DASLab | 13.90 → 3.68 s | 1.07 → 0.15 s | 33.0 → 59.6 tok/s | 14.48 GiB |
+| AtomicChat | 19.37 → 8.27 s | 0.23 → 0.19 s | 31.8 → 38.4 tok/s | 14.06 GiB |
 
 ## 1M 历史验收
 

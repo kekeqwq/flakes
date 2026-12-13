@@ -13,12 +13,14 @@ let
     version = 1
 
     [*]
-    ctx-size = 393216
+    ctx-size = 65536
     parallel = 1
     n-gpu-layers = all
+    batch-size = 2048
+    ubatch-size = 512
     flash-attn = on
     cache-type-k = q8_0
-    cache-type-v = q4_0
+    cache-type-v = q8_0
     cache-ram = 1024
     no-mmproj-offload = true
     load-mode = mmap
@@ -28,17 +30,13 @@ let
     [qwen4-daslab]
     model = ${daslab}-00001-of-00002.gguf
     mmproj = ${models}/daslab/mmproj-bf16.gguf
-    n-cpu-moe = 12
-    batch-size = 1024
-    ubatch-size = 256
+    n-cpu-moe = 0
 
     [qwen4-atomic]
     model = ${atomic}-00001-of-00002.gguf
     lora = ${models}/atomic/repair-lora.gguf
     mmproj = ${models}/atomic/mmproj-bf16.gguf
-    n-cpu-moe = 20
-    batch-size = 1024
-    ubatch-size = 256
+    n-cpu-moe = 12
   '';
   fetchModels = pkgs.writeShellApplication {
     name = "pc-llama-fetch-models";
