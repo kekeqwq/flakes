@@ -134,7 +134,7 @@ in
         theme = "catppuccin-latte/catppuccin-mocha";
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
-        # Compact before tool output fills the PC's 102,400-token window.
+        # Leave room for tool output in the PC models' context window.
         compaction.modelOverrides = lib.genAttrs [
           "llama.cpp/qwen4-titan"
           "llama.cpp/qwen4-atomic"

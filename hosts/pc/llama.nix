@@ -13,7 +13,7 @@ let
     version = 1
 
     [*]
-    ctx-size = 102400
+    ctx-size = 219000
     parallel = 1
     n-gpu-layers = 99
     n-cpu-moe = 22

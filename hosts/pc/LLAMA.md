@@ -7,9 +7,9 @@
 | `qwen4-titan`（主力） | Unsloth `UD-Q4_K_M` | 2048 / 512 |
 | `qwen4-atomic` | AtomicChat v6 `AD-IQ3_S`（不加载 Repair LoRA） | 2048 / 512 |
 
-两个日用 preset 共用 TITAN CAND4 参数：固定 b13016 Vulkan、102,400 tokens、单并发、Flash Attention、Q4_0 K/V、22 层 CPU MoE、8/8 CPU 线程、MTP d3/p-min -1、backend sampling、CPU sparse-table override、关闭 RAM prompt cache。各自保留配套 BF16 视觉投影（在 CPU），纯文本对照不加载投影。DASLab 权重保留但不再注册。GGUF 保持 NVMe mmap 懒加载，不启用 swap 或磁盘 slot 快照。
+两个日用 preset 共用 TITAN CAND4 参数，但上下文扩大到 219,000 tokens：固定 b13016 Vulkan、单并发、Flash Attention、Q4_0 K/V、22 层 CPU MoE、8/8 CPU 线程、MTP d3/p-min -1、backend sampling、CPU sparse-table override、关闭 RAM prompt cache。各自保留配套 BF16 视觉投影（在 CPU），纯文本对照不加载投影。DASLab 权重保留但不再注册。GGUF 保持 NVMe mmap 懒加载，不启用 swap 或磁盘 slot 快照。
 
-`System/Common/pi.nix` 对两个模型预留 32,768 tokens（越过 69,632 触发自动压缩），以保留最近约 12K 为目标。过长的旧会话应先压缩；处理大文件时分段读取，避免单个工具响应吃完预留空间。重启不删除客户端会话。
+`System/Common/pi.nix` 对两个模型预留 32,768 tokens（以配置窗口计算，越过约 186K 触发自动压缩），以保留最近约 12K 为目标。过长的旧会话应先压缩；处理大文件时分段读取，避免单个工具响应吃完预留空间。重启不删除客户端会话。
 
 两个模型各启用厂商对应的 BF16 `mmproj`（约 903 MB），视觉投影先在 CPU 运行，避免挤占 GPU 缓存。支持图片输入、文字输出，不是生图。两套权重加视觉组件约 89.4 GB；已有主权重时可用 `pc-llama-fetch-models --vision-only` 只下载视觉组件。以 `keke` 运行下载命令；脚本固定 Hugging Face revision 和 SHA-256，可续传，校验后才将文件移到最终位置。模型在 `~/.local/share/pc-llama/models`，不进 Git 或 Nix store。若完成下载前已激活系统，下载结束后执行 `sudo systemctl start pc-llama`。下载未齐时服务不会启动。校验失败应先检查具体 `.part` 文件，不删除已通过校验的分片。
 
