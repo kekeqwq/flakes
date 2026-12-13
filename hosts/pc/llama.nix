@@ -13,7 +13,8 @@ let
     version = 1
 
     [*]
-    ctx-size = 65536
+    # Leave room for legacy sessions that still send ~72K after compaction.
+    ctx-size = 98304
     parallel = 1
     n-gpu-layers = all
     batch-size = 2048
