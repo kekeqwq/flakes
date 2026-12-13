@@ -62,10 +62,11 @@ in
     # Keep the native touch stack on whichever daily kernel is selected.
     touchscreen.native = {
       enable = true;
-      # TODO-#1: retain the current touch PM policy and test bounded A1
-      # recovery when the internal OLED is enabled after a closed-lid wake.
+      # A successful warm ON after long deep sleep delivered IRQs but no
+      # Heat frames. Use the driver's normal OFF/cold-init path and retain
+      # the bounded OLED-gated A1 retry for cold initialization.
       a1Diagnostic = true;
-      retainAcrossSuspend = true;
+      retainAcrossSuspend = false;
       panelRecovery = true;
     };
     # Disable the unused QCE node so the two ICC providers can synchronize.
