@@ -170,5 +170,7 @@ in
   };
   boot.loader.timeout = 5;
   # Keep the known-good Gen 30 entry when adding the next test generation.
-  boot.loader.systemd-boot.configurationLimit = 10;
+  # The 888 MiB ESP needs room for both systemd-boot's staged files and
+  # Denali's private UKIs. Keep the next generation and two rollback entries.
+  boot.loader.systemd-boot.configurationLimit = 3;
 }
