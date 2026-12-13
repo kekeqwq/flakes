@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROUTER = "http://127.0.0.1:9931"
-MODELS = {"qwen4-daslab", "qwen4-atomic"}
+MODELS = {"qwen4-titan", "qwen4-atomic"}
 PNG = b"\x89PNG\r\n\x1a\n"
 
 

@@ -66,7 +66,7 @@ function runJob(request: string, signal?: AbortSignal): Promise<Buffer> {
 type ChatSelection = { provider: string; id: string; baseUrl: string };
 
 function needsPcImage(model?: ChatSelection) {
-  if (model?.provider !== "llama.cpp" || !["qwen4-daslab", "qwen4-atomic"].includes(model.id)) return false;
+  if (model?.provider !== "llama.cpp" || !["qwen4-titan", "qwen4-atomic"].includes(model.id)) return false;
   try {
     const origin = new URL(model.baseUrl).origin;
     return origin === deployment.endpoint ||

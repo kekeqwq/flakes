@@ -21,7 +21,7 @@ class SwitchTests(unittest.TestCase):
             {"prompt": "蓝色陶瓷杯", "width": 1024, "height": 1024}).encode() + b"\n"))
         def router(path, model=None):
             if path == "/models":
-                return {"data": [{"id": "qwen4-daslab", "status": {"value": self.after}}]}
+                return {"data": [{"id": "qwen4-titan", "status": {"value": self.after}}]}
             if path.startswith("/slots?"):
                 return [{"is_processing": busy}]
             self.actions.append(path)

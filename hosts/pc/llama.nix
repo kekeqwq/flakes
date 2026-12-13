@@ -1,8 +1,8 @@
 { config, lib, pkgs, ... }:
 let
-  llama = pkgs.llama-cpp.override { vulkanSupport = true; };
+  llama = import ./llama-titan-package.nix { inherit pkgs; };
   models = "/home/keke/.local/share/pc-llama/models";
-  daslab = "${models}/daslab/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS";
+  titan = "${models}/titan/Qwen4-35B-A3B-UD-Q4_K_M";
   atomic = "${models}/atomic/Qwen4-35B-A3B-Uncensored-AD-IQ3_S";
   port = 9931;
   hostname = "pc.tail5e192.ts.net";
@@ -13,32 +13,34 @@ let
     version = 1
 
     [*]
-    # Long tool runs can rebuild >75K of context even after compaction.
-    ctx-size = 393216
+    ctx-size = 102400
     parallel = 1
-    n-gpu-layers = all
+    n-gpu-layers = 99
+    n-cpu-moe = 22
     batch-size = 2048
+    ubatch-size = 512
+    threads = 8
+    threads-batch = 8
     flash-attn = on
-    cache-type-k = q8_0
+    cache-type-k = q4_0
     cache-type-v = q4_0
-    cache-ram = 4096
+    cache-ram = 0
+    spec-type = draft-mtp
+    spec-draft-n-max = 3
+    spec-draft-p-min = -1
+    backend-sampling = true
+    override-tensor = .*per_layer_token_embd.*=CPU
     no-mmproj-offload = true
-    load-mode = mmap
     lazy-mode = on
     jinja = true
 
-    [qwen4-daslab]
-    model = ${daslab}-00001-of-00002.gguf
-    mmproj = ${models}/daslab/mmproj-bf16.gguf
-    n-cpu-moe = 12
-    ubatch-size = 256
+    [qwen4-titan]
+    model = ${titan}-00001-of-00002.gguf
+    mmproj = ${models}/titan/mmproj-bf16.gguf
 
     [qwen4-atomic]
     model = ${atomic}-00001-of-00002.gguf
-    lora = ${models}/atomic/repair-lora.gguf
     mmproj = ${models}/atomic/mmproj-bf16.gguf
-    n-cpu-moe = 20
-    ubatch-size = 512
   '';
   fetchModels = pkgs.writeShellApplication {
     name = "pc-llama-fetch-models";
@@ -57,16 +59,15 @@ in
 
   # Reach this loopback-only service via Tailscale Serve, not Funnel.
   systemd.services.pc-llama = {
-    description = "PC llama.cpp model router (DASLab / AtomicChat)";
+    description = "PC llama.cpp model router (TITAN / AtomicChat)";
     wantedBy = [ "multi-user.target" ];
     unitConfig.RequiresMountsFor = models;
     unitConfig.ConditionPathExists = [
-      "${daslab}-00001-of-00002.gguf"
-      "${daslab}-00002-of-00002.gguf"
+      "${titan}-00001-of-00002.gguf"
+      "${titan}-00002-of-00002.gguf"
       "${atomic}-00001-of-00002.gguf"
       "${atomic}-00002-of-00002.gguf"
-      "${models}/atomic/repair-lora.gguf"
-      "${models}/daslab/mmproj-bf16.gguf"
+      "${models}/titan/mmproj-bf16.gguf"
       "${models}/atomic/mmproj-bf16.gguf"
     ];
     environment = {

@@ -18,6 +18,7 @@ ROUTER = "http://127.0.0.1:9931"
 VRAM = Path("/sys/class/drm/card1/device/mem_info_vram_used")
 KEYS = ("RAVEN-4917", "LANTERN-6038")
 PROFILES = ("baseline", "q4-ub1024", "mtp")
+TITAN_PROFILE = "titan-384k"
 
 
 def fetch(url, payload=None, timeout=4):
@@ -40,11 +41,14 @@ def model_command(args, port, profile):
         raise ValueError("expected the 384K production baseline")
     if "--spec-type" in args:
         raise ValueError("baseline already configures speculative decoding")
-    if profile == "q4-ub1024":
-        for flag, value in (("--cache-type-k", "q4_0"), ("--cache-type-v", "q4_0"), ("--ubatch-size", "1024")):
+    if profile in ("q4-ub1024", TITAN_PROFILE):
+        ubatch = "512" if profile == TITAN_PROFILE else "1024"
+        for flag, value in (("--cache-type-k", "q4_0"), ("--cache-type-v", "q4_0"), ("--ubatch-size", ubatch)):
             args[args.index(flag) + 1] = value
-    elif profile == "mtp":
+    if profile in ("mtp", TITAN_PROFILE):
         args.extend(("--spec-type", "draft-mtp", "--spec-draft-n-max", "3"))
+    if profile == TITAN_PROFILE:
+        args.extend(("--spec-draft-p-min", "-1", "--backend-sampling", "--threads", "8", "--threads-batch", "8"))
     return args
 
 
@@ -145,7 +149,7 @@ def run(args, profile, sizes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=("qwen4-daslab", "qwen4-atomic"))
-    parser.add_argument("--profiles", choices=PROFILES, nargs="+", default=PROFILES)
+    parser.add_argument("--profiles", choices=(*PROFILES, TITAN_PROFILE), nargs="+", default=PROFILES)
     parser.add_argument("--rows", type=int, nargs="+", default=(2300, 6400), help="synthetic inventory rows; timings report actual token count")
     opts = parser.parse_args()
     if any(n < 16 or n > 8000 for n in opts.rows):

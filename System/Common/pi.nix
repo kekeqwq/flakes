@@ -134,13 +134,12 @@ in
         theme = "catppuccin-latte/catppuccin-mocha";
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
-        # Leave a buffer for large tool batches in the PC's 384K window.
-        # Only these two local model IDs get a shorter retained tail.
+        # Compact before tool output fills the PC's 102,400-token window.
         compaction.modelOverrides = lib.genAttrs [
-          "llama.cpp/qwen4-daslab"
+          "llama.cpp/qwen4-titan"
           "llama.cpp/qwen4-atomic"
         ] (_: {
-          reserveTokens = 131072;
+          reserveTokens = 32768;
           keepRecentTokens = 12288;
         });
       };
