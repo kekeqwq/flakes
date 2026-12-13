@@ -11,7 +11,7 @@ index f09d2b6..98f5877 100644
  	enum wl_output_subpixel subpixel;
  	enum wl_output_transform transform;
 diff --git a/render.c b/render.c
-index 70ba150..8c84cc6 100644
+index 70ba150..e225fa5 100644
 --- a/render.c
 +++ b/render.c
 @@ -72,6 +72,13 @@ static void timetext(struct swaylock_surface *surface, char **tstr, char **dstr)
@@ -28,17 +28,17 @@ index 70ba150..8c84cc6 100644
  void render_frame_background(struct swaylock_surface *surface, bool commit) {
  	struct swaylock_state *state = surface->state;
  
-@@ -138,7 +145,8 @@ void render_frame(struct swaylock_surface *surface) {
- 	if (surface->slide_dirty) render_frame_background(surface, true);
+@@ -139,6 +146,9 @@ void render_frame(struct swaylock_surface *surface) {
  	struct swaylock_state *state = surface->state;
  
--	int arc_radius = state->args.radius * surface->scale;
-+	int arc_radius = surface->indicator_radius > 0 ?
-+		(int)surface->indicator_radius : state->args.radius * surface->scale;
+ 	int arc_radius = state->args.radius * surface->scale;
++	if (surface->indicator_radius > 0) {
++		arc_radius = (int)surface->indicator_radius;
++	}
  	int arc_thickness = state->args.thickness * surface->scale;
  	int buffer_diameter = (arc_radius + arc_thickness) * 2;
  
-@@ -146,6 +154,7 @@ void render_frame(struct swaylock_surface *surface) {
+@@ -146,6 +156,7 @@ void render_frame(struct swaylock_surface *surface) {
  	int buffer_height = surface->indicator_height;
  	int new_width = buffer_diameter;
  	int new_height = buffer_diameter;
@@ -46,7 +46,7 @@ index 70ba150..8c84cc6 100644
  
  	int subsurf_xpos;
  	int subsurf_ypos;
-@@ -164,7 +173,7 @@ void render_frame(struct swaylock_surface *surface) {
+@@ -164,7 +175,7 @@ void render_frame(struct swaylock_surface *surface) {
  			(state->args.radius + state->args.thickness);
  	} else {
  		subsurf_ypos = surface->height / 2 -
@@ -55,7 +55,7 @@ index 70ba150..8c84cc6 100644
  	}
  
  	int32_t placed_x, placed_y;
-@@ -351,7 +360,7 @@ void render_frame(struct swaylock_surface *surface) {
+@@ -351,7 +362,7 @@ void render_frame(struct swaylock_surface *surface) {
  			x_l1 = (buffer_width / 2) -
  				(extents_l1.width / 2 + extents_l1.x_bearing);
  			y_l1 = (buffer_diameter / 2) +
@@ -64,7 +64,7 @@ index 70ba150..8c84cc6 100644
  
  			cairo_move_to(cairo, x_l1, y_l1);
  			cairo_show_text(cairo, text_l1);
-@@ -360,25 +369,52 @@ void render_frame(struct swaylock_surface *surface) {
+@@ -360,25 +371,52 @@ void render_frame(struct swaylock_surface *surface) {
  
  			/* Bottom */
  
@@ -120,7 +120,7 @@ index 70ba150..8c84cc6 100644
  
  			cairo_set_font_size(cairo, font_size);
  		}
-@@ -477,10 +513,12 @@ void render_frame(struct swaylock_surface *surface) {
+@@ -477,10 +515,12 @@ void render_frame(struct swaylock_surface *surface) {
  	new_height += surface->scale - (new_height % surface->scale);
  	new_width += surface->scale - (new_width % surface->scale);
  
