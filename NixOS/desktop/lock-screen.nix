@@ -36,8 +36,8 @@ let
         # Contrast against any wallpaper without altering the secure lock or
         # the selected wallpaper itself. An existing lock is never restarted.
         colors=(
-          --color eff1f5 --inside-color ece5f5d9 --inside-clear-color ece5f5d9
-          --inside-ver-color ece5f5d9 --inside-wrong-color ece5f5d9
+          --color eff1f5 --inside-color ece5f566 --inside-clear-color ece5f566
+          --inside-ver-color ece5f566 --inside-wrong-color ece5f566
           --text-color 4c4f69 --text-clear-color 4c4f69
           --text-ver-color 8839ef --text-wrong-color d20f39
           --ring-color 8839ef44 --ring-clear-color 8839ef44
@@ -79,16 +79,20 @@ in
         datestr = "%Y-%m-%d";
         indicator = true;
         indicator-idle-visible = true;
-        indicator-radius = 240;
+        # Starting radius only: swaylock-security-key fits the ring snugly
+        # around the clock/date/status text (140 px clock font), so this is
+        # just the first-pass geometry.
+        indicator-radius = 170;
         indicator-thickness = 4;
         ignore-empty-password = true;
         show-failed-attempts = true;
-        # Both palettes use the same tinted circular surface and opacity so
-        # clock, date and status stay legible against detailed wallpapers.
-        inside-color = "31263fd9";
-        inside-clear-color = "31263fd9";
-        inside-ver-color = "31263fd9";
-        inside-wrong-color = "31263fd9";
+        # Both palettes use the same tinted, translucent circular surface
+        # (alpha 0x66) so the wallpaper shows through while clock, date and
+        # status stay legible against detailed wallpapers.
+        inside-color = "31263f66";
+        inside-clear-color = "31263f66";
+        inside-ver-color = "31263f66";
+        inside-wrong-color = "31263f66";
         ring-color = "cba6f744";
         ring-clear-color = "cba6f744";
         ring-ver-color = "cba6f7ff";

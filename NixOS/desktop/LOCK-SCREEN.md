@@ -27,9 +27,11 @@ the lock policy without per-host switches. This does not enroll a disk: each
 LUKS2 volume requires its own installation-time hardware enrollment.
 
 Desktop and lock screen share the selected wallpaper, falling back to the
-tracked `wallpaper.nix` image. A 140 px
-clock is centered on each output, with a vector lock and battery/power
-status below the date. The idle ring is transparent. Type the user's password, then Enter;
+tracked `wallpaper.nix` image. A 140 px clock is centered on each output,
+with a vector lock and battery/power status below the date. The indicator
+ring is fitted snugly around that text block and drifts to a new random
+offset once per second, clamped so ring and text never leave the output;
+its base fill is translucent so the wallpaper shows through. Type the user's password, then Enter;
 Ctrl+U clears the input. Alternatively, touch the blinking authorized Key.
 Clicking does not unlock. **Mod+L** (Alt+L on a regular keyboard) locks
 immediately; **Win+L (`Super+L`)** remains an alias. In NixOS, logind owns
