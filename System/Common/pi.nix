@@ -73,6 +73,8 @@ let
   };
 in
 {
+  imports = [ ./pi-llama.nix ];
+
   nix.settings = {
     extra-substituters = [
       "https://pi.cachix.org"

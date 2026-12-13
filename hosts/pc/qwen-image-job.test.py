@@ -1,0 +1,69 @@
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("job", Path(__file__).with_name("qwen-image-job.py"))
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+
+class SwitchTests(unittest.TestCase):
+    def run_job(self, state, busy=False, broken=False, disconnected=False):
+        self.actions = []
+        self.after = state
+        self.output = io.BytesIO()
+        stdin = types.SimpleNamespace(buffer=io.BytesIO(json.dumps(
+            {"prompt": "蓝色陶瓷杯", "width": 1024, "height": 1024}).encode() + b"\n"))
+        def router(path, model=None):
+            if path == "/models":
+                return {"data": [{"id": "qwen4-daslab", "status": {"value": self.after}}]}
+            if path.startswith("/slots?"):
+                return [{"is_processing": busy}]
+            self.actions.append(path)
+            self.after = "loaded" if path.endswith("/load") else "unloaded"
+        def generate(args, _log):
+            self.actions.append("generate and exit")
+            if broken:
+                raise RuntimeError("worker failed")
+            Path(args[args.index("-o") + 1]).write_bytes(worker.PNG + b"fixture")
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            models = home / ".local/share/pc-qwen-image/models"
+            models.mkdir(parents=True)
+            for f in ("diffusion.gguf", "text-encoder.gguf", "edit-vision.gguf", "vae.safetensors"):
+                (models / f).write_bytes(b"test")
+            with patch.object(worker.Path, "home", return_value=home), patch.object(worker, "router", router), \
+                 patch.object(worker, "generate", generate), patch.object(worker.select, "select", return_value=([stdin] if disconnected else [], [], [])), \
+                 patch.object(worker.sys, "stdin", stdin), patch.object(worker.sys, "stdout", types.SimpleNamespace(buffer=self.output)):
+                worker.job("mock-sd")
+
+    def test_switch_and_restore(self):
+        self.run_job("loaded")
+        self.assertEqual(self.actions, ["/models/unload", "generate and exit", "/models/load"])
+        self.assertEqual(self.after, "loaded")
+        self.assertTrue(self.output.getvalue().startswith(worker.PNG))
+
+    def test_rollback_on_worker_failure(self):
+        with self.assertRaisesRegex(RuntimeError, "worker failed"):
+            self.run_job("loaded", broken=True)
+        self.assertEqual(self.actions[-1], "/models/load")
+        self.assertFalse(self.output.getvalue())
+
+    def test_busy_or_disconnected_does_not_evict(self):
+        for case in ({"busy": True}, {"disconnected": True}):
+            with self.assertRaises(RuntimeError):
+                self.run_job("loaded", **case)
+            self.assertEqual(self.actions, [])
+
+    def test_idle_router_stays_idle(self):
+        self.run_job("unloaded")
+        self.assertEqual(self.actions, ["generate and exit"])
+
+
+if __name__ == "__main__":
+    unittest.main()

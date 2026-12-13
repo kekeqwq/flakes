@@ -4,10 +4,27 @@
     ../../NixOS/desktop/baseline.nix
     ./storage.nix
     ./llama.nix
+    ./qwen-image.nix
   ];
 
   networking.hostName = "pc";
   networking.networkmanager.enable = true;
+
+  # The only attached display is the HDMI capture card (A/Vaux GC553PRO).
+  # Keep the desktop at its 1440p120 mode with an enlarged scale; Sunshine is
+  # assigned to this connector only and creates no virtual output.
+  my.desktop.niri.outputs = ''
+    output "HDMI-A-1" {
+        mode "2560x1440@119.998"
+        scale 2
+    }
+  '';
+
+  my.sunshine = {
+    enable = true;
+    capture = "HDMI-A-1";
+    settings.sunshine_name = "pc";
+  };
 
   # Ryzen 7 5700X3D, Radeon Navi 32, Intel AX200 and I225-V. Use the
   # ordinary in-tree drivers and distribution firmware.

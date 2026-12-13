@@ -3,7 +3,6 @@ _: {
     ../../System/Common
     ./system.nix
     ./tailscale-routes.nix
-    ./pi-llama.nix
     ./security.nix
     ./fonts.nix
     ./ghostty.nix
