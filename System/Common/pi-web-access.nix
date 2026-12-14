@@ -32,7 +32,9 @@ pkgs.buildNpmPackage {
     chmod u+w dist/index.js
     substituteInPlace dist/index.js \
       --replace-fail 'return join(getWebSearchConfigDir(), "web-search.json");' \
-                     'return join(getWebSearchConfigDir(), "web-access.json");'
+                     'return join(getWebSearchConfigDir(), "web-access.json");' \
+      --replace-fail '"-s", service], { timeout: 5e3 }, (err, stdout)' \
+                     '"-s", service], { timeout: 45e3 }, (err, stdout)'
   '';
   installPhase = ''
     mkdir -p "$out"

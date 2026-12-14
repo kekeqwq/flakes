@@ -45,11 +45,8 @@ let
   webAccessConfig = pkgs.writeText "pi-web-access-config.json" (builtins.toJSON {
     allowBrowserCookies = pkgs.stdenv.hostPlatform.isDarwin;
     browserCookies = { browser = "chrome"; profile = "Default"; };
-    searchRouting = {
-      providers = if pkgs.stdenv.hostPlatform.isDarwin then [ "gemini" "exa" ] else [ "exa" ];
-      fallbackOn = [ "unsupported" ];
-    };
-    webSearch.allowedProviders = if pkgs.stdenv.hostPlatform.isDarwin then [ "gemini" "exa" ] else [ "exa" ];
+    provider = if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo";
+    webSearch.allowedProviders = [ (if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo") ];
     workflow = "none";
     autoOpenBrowser = false;
     fetch.allowedModes = [ "readable" "raw" ];
