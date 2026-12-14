@@ -34,7 +34,11 @@ pkgs.buildNpmPackage {
       --replace-fail 'return join(getWebSearchConfigDir(), "web-search.json");' \
                      'return join(getWebSearchConfigDir(), "web-access.json");' \
       --replace-fail '"-s", service], { timeout: 5e3 }, (err, stdout)' \
-                     '"-s", service], { timeout: 45e3 }, (err, stdout)'
+                     '"-s", service], { timeout: 45e3 }, (err, stdout)' \
+      --replace-fail '[...allowRanges, ...parseAllowRanges(LOOPBACK_ALLOW_RANGES)] : allowRanges;' \
+                     'parseAllowRanges(LOOPBACK_ALLOW_RANGES) : [];' \
+      --replace-fail 'const allowRanges = parseAllowRanges(options.allowRanges);' \
+                     'const allowRanges = hostname2.includes(".") && !/(?:^|\.)(?:local|lan|internal|home\.arpa|ts\.net)$/.test(hostname2) ? parseAllowRanges(options.allowRanges) : [];'
   '';
   installPhase = ''
     mkdir -p "$out"

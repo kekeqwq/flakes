@@ -51,6 +51,7 @@ let
     autoOpenBrowser = false;
     fetch.allowedModes = [ "readable" "raw" ];
     fetchRouting = { providers = [ "http" ]; allowRemoteHostedProviders = false; };
+    ssrf.allowRanges = config.my.pi.webAccessFakeIpRanges;
     toolNames = {
       webSearch = "access_search";
       fetchContent = "access_fetch";
@@ -104,7 +105,16 @@ let
   };
 in
 {
-  imports = [ ./pi-llama.nix ];
+  imports = [
+    ./pi-llama.nix
+    {
+      options.my.pi.webAccessFakeIpRanges = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Synthetic DNS ranges used by the local web proxy for public domains.";
+      };
+    }
+  ];
 
   nix.settings = {
     extra-substituters = [
