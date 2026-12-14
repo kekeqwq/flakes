@@ -24,6 +24,7 @@ let
 in
 {
   myuser.hm.home.file.".pi/agent/extensions/pc-image.ts".source = extension;
+  myuser.hm.home.file.".pi/agent/extensions/pc-vision.ts".source = ./pi-pc-vision.ts;
   myuser.hm.home.activation.seedPcLlamaEndpoint =
     inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       run ${seed}/bin/pi-seed-pc-llama-endpoint "$HOME/.pi/agent"
