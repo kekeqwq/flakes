@@ -38,7 +38,12 @@ pkgs.buildNpmPackage {
       --replace-fail '[...allowRanges, ...parseAllowRanges(LOOPBACK_ALLOW_RANGES)] : allowRanges;' \
                      'parseAllowRanges(LOOPBACK_ALLOW_RANGES) : [];' \
       --replace-fail 'const allowRanges = parseAllowRanges(options.allowRanges);' \
-                     'const allowRanges = hostname2.includes(".") && !/(?:^|\.)(?:local|lan|internal|home\.arpa|ts\.net)$/.test(hostname2) ? parseAllowRanges(options.allowRanges) : [];'
+                     'const allowRanges = hostname2.includes(".") && !/(?:^|\.)(?:local|lan|internal|home\.arpa|ts\.net)$/.test(hostname2) && surgeFakeDnsActive(options.allowRanges) ? parseAllowRanges(options.allowRanges) : [];'
+    # Recheck interface state for each request/redirect: no Pi reload when
+    # switching Surge Enhanced Mode on/off. DNS and HTTP are not redirected.
+    substituteInPlace dist/index.js \
+      --replace-fail 'import { homedir, hostname, tmpdir } from "node:os";' \
+        $'import { homedir, hostname, tmpdir, networkInterfaces } from "node:os";\nfunction surgeFakeDnsActive(ranges) {\n  return process.platform === "darwin" && ranges?.includes("198.18.0.0/15") &&\n    Object.entries(networkInterfaces()).some(([name, addresses]) => /^utun[0-9]+$/.test(name) &&\n      addresses?.some(entry => entry.family === "IPv4" && entry.address === "198.18.0.1" && entry.netmask === "255.254.0.0"));\n}'
   '';
   installPhase = ''
     mkdir -p "$out"
