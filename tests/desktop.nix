@@ -34,6 +34,12 @@ let
   off = disabled.config;
   homePackages = system: map toString system.config.home-manager.users.keke.home.packages;
   genericPackages = homePackages enabled;
+  rexSshMacs = [
+    "hmac-sha2-512-etm@openssh.com"
+    "hmac-sha2-256-etm@openssh.com"
+    "umac-128-etm@openssh.com"
+    "hmac-sha2-256"
+  ];
   niriConfig = builtins.readFile ../NixOS/desktop/niri/config.kdl;
   manualSuspend = {
     HandlePowerKey = "suspend";
@@ -51,6 +57,11 @@ in
 assert !(enabled.options ? jovian);
 assert !(disabled.options ? jovian);
 assert c.myuser.name == "keke";
+assert lib.all (cfg: cfg.services.openssh.enable && cfg.services.openssh.settings.Macs == rexSshMacs) [
+  c
+  off
+  deck.config
+];
 assert c.networking.hostName == "desktop-module-check";
 assert c.programs.niri.enable && c.services.greetd.enable && !c.services.greetd.restart;
 assert c.boot.plymouth.enable && !off.boot.plymouth.enable;

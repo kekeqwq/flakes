@@ -9,7 +9,17 @@
   };
   boot.loader.efi.canTouchEfiVariables = true;
   boot.supportedFilesystems = [ "ntfs" ];
-  services.openssh.enable = true;
+  services.openssh = {
+    enable = true;
+    # Rex on iOS needs the non-EtM SHA-256 MAC. Keep the existing EtM
+    # algorithms first; do not enable any SHA-1 MACs.
+    settings.Macs = [
+      "hmac-sha2-512-etm@openssh.com"
+      "hmac-sha2-256-etm@openssh.com"
+      "umac-128-etm@openssh.com"
+      "hmac-sha2-256"
+    ];
+  };
 
   # Locale
   i18n.defaultLocale = "en_US.UTF-8";
