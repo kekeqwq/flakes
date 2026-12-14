@@ -24,10 +24,23 @@ let
     mkdir -p "$out"
     cp ${./input-method/pi-ime.ts} "$out/input-method.ts"
   '';
-  webSearch = pkgs.fetchzip {
+  webSearchUpstream = pkgs.fetchzip {
     url = "https://registry.npmjs.org/pi-web-search/-/pi-web-search-1.7.0.tgz";
     hash = "sha256-8HgICeK/HB07pLb+KRpB6kxIRW9Vc8s0VcJmtutuKr8=";
   };
+  webSearch = pkgs.runCommand "pi-web-search-with-exa" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    node ${./pi-web-search-exa.test.mjs} ${./pi-web-search-exa.ts}
+    cp -r ${webSearchUpstream}/src "$out"
+    chmod u+w "$out" "$out/index.ts"
+    cp ${./pi-web-search-exa.ts} "$out/exa-fallback.ts"
+    substituteInPlace "$out/index.ts" \
+      --replace-fail 'import { getProviderKind } from "./api.ts";' \
+        $'import { getProviderKind } from "./api.ts";\nimport { exaSearch, searchRoute } from "./exa-fallback.ts";' \
+      --replace-fail 'Search the web using the current supported provider (Google Gemini, xAI Grok, OpenAI, Anthropic, DeepSeek, Ollama, or OpenCode Zen/Go). Optionally include URLs to analyze alongside search results.' \
+        'Search public information on the web. Uses native search for supported models, Exa query search otherwise. Do not include secrets or private information. Optional URLs are supported on native search only.' \
+      --replace-fail 'webSearch(id, params, signal, onUpdate, ctx, pi.getThinkingLevel()),' \
+        $'searchRoute(ctx.model && getProviderKind(ctx.model)) === "exa"\n                ? exaSearch(params, signal)\n                : webSearch(id, params, signal, onUpdate, ctx, pi.getThinkingLevel()),'
+  '';
   # Shared Heptabase CLI skill, pinned to one GitHub commit for all platforms.
   # Runtime prerequisite: `heptabase` CLI >= 0.10.0 from the desktop app.
   heptabaseSkills = pkgs.fetchFromGitHub {
@@ -101,7 +114,7 @@ in
     # home.file.".pi/agent/extensions/pi-multi-account".source = multiAccount;
     home.file.".pi/agent/extensions/input-method.ts".source = "${inputMethod}/input-method.ts";
     # The published entry point is src/index.ts; Pi supplies all runtime imports.
-    home.file.".pi/agent/extensions/pi-web-search".source = "${webSearch}/src";
+    home.file.".pi/agent/extensions/pi-web-search".source = webSearch;
     home.file.".pi/agent/extensions/pi-codex-goal".source = codexGoal;
     home.file.".pi/agent/prompts/create-goal.md".source = "${codexGoal}/prompts/create-goal.md";
     home.file.".pi/agent/skills/heptabase-cli".source = "${heptabaseSkills}/skills/heptabase-cli";
