@@ -1,25 +1,14 @@
 # PC 上的 Pi 模型服务
 
-只在 `.#pc` 部署。`llama.nix` 用锁定的 llama.cpp Vulkan 构建，启动单 GPU router；服务只监听 `127.0.0.1:9931`，保留默认 Web UI。不改共享 Pi 配置，不安装模型到其他主机。
+只在 `.#pc` 部署。后端为 **Niko1221/Strata HIP 0.1.79**（RX 7800 XT / `gfx1101`）。只驻留一个模型，219,000 tokens、4-bit KV、无 MTP、CPU BF16 视觉编码。`qwen4-titan`（Unsloth `UD-Q4_K_M`）是主力；`qwen4-atomic`（AtomicChat `AD-IQ3_S`，无 LoRA）只作手动备用；不注册 DASLab。
 
-| Pi 中的模型 | 文件 | batch / ubatch |
-|---|---|---|
-| `qwen4-titan`（主力） | Unsloth `UD-Q4_K_M` | 2048 / 512 |
-| `qwen4-atomic` | AtomicChat v6 `AD-IQ3_S`（不加载 Repair LoRA） | 2048 / 512 |
+`pc-llama.service` 是兼容单元名，实际只运行 Strata。Pi 仍用原模型名、原有 `/llama` 切换及 `/llama stop` 卸载，不用重新登录。路由只监听 `127.0.0.1:9931`，子进程只监听 `127.0.0.1:9933`；Tailscale Serve 保留 `https://pc.tail5e192.ts.net`，不启用 Funnel。不在开机或收到聊天时自动加载。兼容路由提供 API，不暴露子进程的 Web UI 或运行时下载接口。卸载不会删除权重、Pi 会话或改动生图模型；活动推理不允许卸载。
 
-两个日用 preset 共用 TITAN CAND4 参数，但上下文扩大到 219,000 tokens：固定 b13016 Vulkan、单并发、Flash Attention、Q4_0 K/V、22 层 CPU MoE、8/8 CPU 线程、MTP d3/p-min -1、backend sampling、CPU sparse-table override、关闭 RAM prompt cache。各自保留配套 BF16 视觉投影（在 CPU），纯文本对照不加载投影。DASLab 权重保留但不再注册。GGUF 保持 NVMe mmap 懒加载，不启用 swap 或磁盘 slot 快照。
+原 GGUF 仍在 `~/.local/share/pc-llama/models`，使用 `pc-llama-fetch-models` 下载校验。新部署以 `keke` 运行 `pc-strata-prepare titan`（可选 `pc-strata-prepare atomic`），生成版本化的本地 pack 及 trunk 到 `~/.local/share/pc-strata/engine-0.1.79/`。不要把模型、pack 或会话状态提交到 Git / Nix store。启动路由不要求 Atomic 存在；只在手动加载时检查所需文件。切换也不改 Pi 的 32,768-token 压缩预留。可用 `/props?model=qwen4-titan` 核对配置窗口。
 
-`System/Common/pi.nix` 对两个模型预留 32,768 tokens（以配置窗口计算，越过约 186K 触发自动压缩），以保留最近约 12K 为目标。过长的旧会话应先压缩；处理大文件时分段读取，避免单个工具响应吃完预留空间。重启不删除客户端会话。
+PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、RustingStrata Vulkan 559.6 秒、Strata HIP 106.3 秒首字，三者均答对。Strata HIP 近满窗整卡峰值约 15.28 GiB；这不代表与 Sunshine 推流并行也有同样余量。原始输出保留在 PC `~/.local/state/pc-engine-bench/`。
 
-两个模型各启用厂商对应的 BF16 `mmproj`（约 903 MB），视觉投影先在 CPU 运行，避免挤占 GPU 缓存。支持图片输入、文字输出，不是生图。两套权重加视觉组件约 89.4 GB；已有主权重时可用 `pc-llama-fetch-models --vision-only` 只下载视觉组件。以 `keke` 运行下载命令；脚本固定 Hugging Face revision 和 SHA-256，可续传，校验后才将文件移到最终位置。模型在 `~/.local/share/pc-llama/models`，不进 Git 或 Nix store。若完成下载前已激活系统，下载结束后执行 `sudo systemctl start pc-llama`。下载未齐时服务不会启动。校验失败应先检查具体 `.part` 文件，不删除已通过校验的分片。
-
-在 Pi 输入 `/llama stop` 可卸载该路由器上已加载、休眠或正在加载的模型，释放其显存；路由器保持在线，不删除权重或 Pi 会话。它影响共用该路由器的其他客户端，不取消下载或独立的生图任务。PC 关闭了自动加载；恢复时用 `/llama` 手动加载。
-
-重启后 `pc-llama.service` 等 `/home` 数据集挂载，并在权重齐全时自动启动 router；不开机预加载权重。`pc-llama-serve.service` 在 Tailscale 就绪后确认或恢复 `https://pc.tail5e192.ts.net` 的 tailnet-only 入口。Serve 本身也将配置保存在 tailscaled 状态中。恢复只处理空配置，不覆盖其他规则，也不启用 Funnel。新 tailnet 若尚未启用 HTTPS，需按 Tailscale 提示先授权。客户端需有尾网对 PC 的 TCP 443 访问权限。
-
-MBA 的 Home Manager 会配置 Pi 内置 llama.cpp provider 的 URL `https://pc.tail5e192.ts.net`（不带 `/v1`）；不写 API 密钥，不覆盖任何其他凭据。激活后从 MBA 开 Pi，直接用 `/llama` 加载模型、用 `/model` 选择，不必登录 PC。限制同时驻留一个模型，切换时会重新加载权重。若 PC 仍在 LUKS 开机解锁界面，先按现有磁盘解锁流程解锁，模型服务不能先于系统和 ZFS 启动。用 `/props?model=<id>` 核对实际 `n_ctx`，并重新打开 Pi 的 `/llama` 刷新已有模型的上下文信息。验收应分别记录加载容量和长提示的首字时间、检索正确性、显存与系统内存峰值。
-
-## TITAN LAYER 参数试验（不改日用配置）
+## 历史：llama.cpp 的 TITAN LAYER 参数试验
 
 参考 [TITAN LAYER 的复现记录](https://github.com/elouardighi/titan-layer/blob/main/REPRODUCE.md)。待 PC 日用任务完成后，在 Pi 手动 `/llama stop`，然后在 PC 运行：
 
