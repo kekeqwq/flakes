@@ -28,19 +28,39 @@ let
     url = "https://registry.npmjs.org/pi-web-search/-/pi-web-search-1.7.0.tgz";
     hash = "sha256-8HgICeK/HB07pLb+KRpB6kxIRW9Vc8s0VcJmtutuKr8=";
   };
-  webSearch = pkgs.runCommand "pi-web-search-with-exa" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
-    node ${./pi-web-search-exa.test.mjs} ${./pi-web-search-exa.ts}
+  webAccess = import ./pi-web-access.nix { inherit pkgs; };
+  webSearch = pkgs.runCommand "pi-web-search-with-access" { } ''
     cp -r ${webSearchUpstream}/src "$out"
     chmod u+w "$out" "$out/index.ts"
-    cp ${./pi-web-search-exa.ts} "$out/exa-fallback.ts"
+    cp ${./pi-web-access-scope.ts} "$out/access-scope.ts"
+    ln -s ${webAccess} "$out/access"
     substituteInPlace "$out/index.ts" \
       --replace-fail 'import { getProviderKind } from "./api.ts";' \
-        $'import { getProviderKind } from "./api.ts";\nimport { exaSearch, searchRoute } from "./exa-fallback.ts";' \
-      --replace-fail 'Search the web using the current supported provider (Google Gemini, xAI Grok, OpenAI, Anthropic, DeepSeek, Ollama, or OpenCode Zen/Go). Optionally include URLs to analyze alongside search results.' \
-        'Search public information on the web. Uses native search for supported models, Exa query search otherwise. Do not include secrets or private information. Optional URLs are supported on native search only.' \
-      --replace-fail 'webSearch(id, params, signal, onUpdate, ctx, pi.getThinkingLevel()),' \
-        $'searchRoute(ctx.model && getProviderKind(ctx.model)) === "exa"\n                ? exaSearch(params, signal)\n                : webSearch(id, params, signal, onUpdate, ctx, pi.getThinkingLevel()),'
+        $'import { getProviderKind } from "./api.ts";\nimport { accessTools, installScopedAccess } from "./access-scope.ts";' \
+      --replace-fail 'if (!supportsUrlContext(model)) {' \
+        $'const useAccess = model && getProviderKind(model) === "unsupported";\n        for (const tool of useAccess ? [WEB_SEARCH_TOOL] : accessTools) {\n            desiredActiveTools.delete(tool);\n            if (preferredActiveTools.has(tool)) suppressedTools.add(tool);\n        }\n        if (!supportsUrlContext(model)) {' \
+      --replace-fail 'const toolManager = createModelScopedToolManager(pi);' \
+        $'installScopedAccess(pi);\n    const toolManager = createModelScopedToolManager(pi);'
   '';
+  webAccessConfig = pkgs.writeText "pi-web-access-config.json" (builtins.toJSON {
+    allowBrowserCookies = pkgs.stdenv.hostPlatform.isDarwin;
+    browserCookies = { browser = "chrome"; profile = "Default"; };
+    searchRouting = {
+      providers = if pkgs.stdenv.hostPlatform.isDarwin then [ "gemini" "exa" ] else [ "exa" ];
+      fallbackOn = [ "unsupported" ];
+    };
+    webSearch.allowedProviders = if pkgs.stdenv.hostPlatform.isDarwin then [ "gemini" "exa" ] else [ "exa" ];
+    workflow = "none";
+    autoOpenBrowser = false;
+    fetch.allowedModes = [ "readable" "raw" ];
+    fetchRouting = { providers = [ "http" ]; allowRemoteHostedProviders = false; };
+    toolNames = {
+      webSearch = "access_search";
+      fetchContent = "access_fetch";
+      sourceCheck = "access_sources";
+      getSearchContent = "access_content";
+    };
+  });
   # Shared Heptabase CLI skill, pinned to one GitHub commit for all platforms.
   # Runtime prerequisite: `heptabase` CLI >= 0.10.0 from the desktop app.
   heptabaseSkills = pkgs.fetchFromGitHub {
@@ -115,6 +135,7 @@ in
     home.file.".pi/agent/extensions/input-method.ts".source = "${inputMethod}/input-method.ts";
     # The published entry point is src/index.ts; Pi supplies all runtime imports.
     home.file.".pi/agent/extensions/pi-web-search".source = webSearch;
+    home.file.".pi/agent/web-access.json".source = webAccessConfig;
     home.file.".pi/agent/extensions/pi-codex-goal".source = codexGoal;
     home.file.".pi/agent/prompts/create-goal.md".source = "${codexGoal}/prompts/create-goal.md";
     home.file.".pi/agent/skills/heptabase-cli".source = "${heptabaseSkills}/skills/heptabase-cli";
