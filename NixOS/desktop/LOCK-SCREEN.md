@@ -27,7 +27,7 @@ the lock policy without per-host switches. This does not enroll a disk: each
 LUKS2 volume requires its own installation-time hardware enrollment.
 
 Desktop and lock screen share the selected wallpaper, falling back to the
-tracked `wallpaper.nix` image. A 140 px clock is centered on each output,
+tracked `wallpaper.nix` image. A 72 px clock is centered on each output,
 with a vector lock and battery/power status below the date. The indicator
 ring is fitted snugly around that text block and drifts to a new random
 offset once per second, clamped so ring and text never leave the output;

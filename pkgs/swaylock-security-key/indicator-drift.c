@@ -11,8 +11,8 @@
  * wallpaper slide module does. There is nothing to clean up on unlock: the
  * event loop and every timer die with the process. */
 #define INDICATOR_DRIFT_INTERVAL_MS 1000
-#define INDICATOR_DRIFT_MIN_STEP 10
-#define INDICATOR_DRIFT_MAX_STEP 36
+#define INDICATOR_DRIFT_MIN_STEP 20
+#define INDICATOR_DRIFT_MAX_STEP 72
 
 static void indicator_drift_tick(void *data) {
 	struct swaylock_state *state = data;

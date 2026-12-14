@@ -73,16 +73,16 @@ in
         scaling = "fill";
         color = "1e1e2e";
         font = "sans-serif";
-        font-size = 140;
+        font-size = 72;
         clock = true;
         timestr = "%H:%M";
         datestr = "%Y-%m-%d";
         indicator = true;
         indicator-idle-visible = true;
         # Starting radius only: swaylock-security-key fits the ring snugly
-        # around the clock/date/status text (140 px clock font), so this is
+        # around the clock/date/status text (72 px clock font), so this is
         # just the first-pass geometry.
-        indicator-radius = 170;
+        indicator-radius = 90;
         indicator-thickness = 4;
         ignore-empty-password = true;
         show-failed-attempts = true;
