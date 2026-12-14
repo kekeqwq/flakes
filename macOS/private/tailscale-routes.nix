@@ -22,8 +22,12 @@ let
     # A default or covering route is not the specific route we manage.
     exact() {
       if [[ "$1" == -host ]]; then
+        local flags
+        flags=$(field flags <<< "$3")
+        # Darwin can clone a covering gateway route into a scoped host cache
+        # entry. It does not prevent adding an explicit tunnel host route.
         [[ $(field destination <<< "$3") == "$2" ]] &&
-          [[ $(field flags <<< "$3") == *HOST* ]]
+          [[ "$flags" == *HOST* && "$flags" != *WASCLONED* ]]
       else
         [[ $(field destination <<< "$3") == 192.168.2.0 &&
            $(field mask <<< "$3") == 255.255.255.0 ]]
@@ -91,7 +95,7 @@ let
 
     rc=0
     # Include offline peers: prepare replies before their first SSH connection.
-    for peer in surface rex-iphone rex-ipad; do
+    for peer in pc surface rex-iphone rex-ipad; do
       desired=
       if [[ -n "$tunnel" ]]; then desired=$(peer_ipv4 "$peer") || { rc=1; continue; }; fi
       reconcile "$peer" -host "$desired" || rc=1
