@@ -72,6 +72,35 @@ test("short call has one image and one question, no tools or redirects", async (
   await assert.rejects(inspectImage("other", img("AAAA"), "", undefined, async () => new Response("busy", { status: 429 })), /429/);
 });
 
+test("older read results don't use the latest tool batch's quota", async () => {
+  let handler;
+  install({ on(_name, fn) { handler = fn; } });
+  const assistant = { role: "assistant", content: [] };
+  const result = id => ({ role: "toolResult", toolCallId: id, content: [img(id)] });
+  const user = { role: "user", timestamp: 1, content: "Inspect these screenshots" };
+  const model = { id: "qwen4-titan", baseUrl, input: ["text", "image"] };
+  const previousFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (_url, opts) => {
+    const id = JSON.parse(opts.body).messages[0].content[0].image_url.url.split(",")[1];
+    calls.push(id);
+    return Response.json({ choices: [{ message: { content: `observed ${id}` } }] });
+  };
+  try {
+    const first = [user, assistant, ...["AAAA", "BBBB", "CCCC", "DDDD"].map(result)];
+    const limited = await handler({ messages: first }, { model });
+    assert.match(limited.messages.at(-1).content[0].text, /at most three/);
+    const next = await handler({ messages: [...first, assistant, result("EEEE")] }, { model });
+    assert.match(next.messages.at(-1).content[0].text, /observed EEEE/);
+    assert.match(next.messages[2].content[0].text, /observed AAAA/);
+    assert.deepEqual(calls, ["AAAA", "BBBB", "CCCC", "EEEE"]);
+    const newTurn = await handler({ messages: [...first, { ...user, timestamp: 2 }, assistant, result("FFFF")] }, { model });
+    assert.match(newTurn.messages.at(-1).content[0].text, /observed FFFF/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test("request projection is non-destructive, strips old images, and caches active observations", async () => {
   let handler;
   install({ on(name, fn) { assert.equal(name, "context_with_system"); handler = fn; } });

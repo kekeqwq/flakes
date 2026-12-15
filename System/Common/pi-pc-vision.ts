@@ -116,23 +116,27 @@ export default function (pi: ExtensionAPI) {
     const text = typeof user.content === "string" ? user.content : user.content
       .flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
     const question = text.slice(-6000).trim() || "Describe the image and transcribe prominent visible text.";
-    let count = 0;
+    // A user turn can contain many assistant/tool rounds. Only the latest
+    // tool batch has a fresh budget; prior tool observations are cache-only.
+    const latestAssistant = messages.findLastIndex(m => m.role === "assistant");
+    const counts = { user: 0, tool: 0 };
     let changed = false;
     let anchor = "";
     const observed: typeof messages = [];
 
-    const analyze = async (image: Image, key: string, current: boolean) => {
-      if (current && ++count > maxImages) return "[PC vision: at most three images are inspected per turn; resend this one separately.]";
+    const analyze = async (image: Image, key: string, batch: "user" | "tool" | undefined) => {
+      if (batch && ++counts[batch] > maxImages) return "[PC vision: at most three images per attachment or tool batch; submit this image separately.]";
       const previous = cache.get(key);
       if (previous) return previous;
-      if (!current) return omitted;
+      if (!batch) return omitted;
       if (ctx.signal?.aborted) return failure;
       let description: string;
       try {
         description = await inspectImage(model.id, image, question, ctx.signal);
       } catch {
         if (ctx.hasUI && !ctx.signal?.aborted) ctx.ui.notify("PC vision failed; no other provider was used.", "warning");
-        description = failure;
+        // A failed side call must not poison retries of the same image.
+        return failure;
       }
       if (cache.size >= 64) cache.delete(cache.keys().next().value!);
       if (!ctx.signal?.aborted) cache.set(key, description);
@@ -152,7 +156,8 @@ export default function (pi: ExtensionAPI) {
       }
       const content = typeof message.content === "string"
         ? [{ type: "text" as const, text: message.content }] : message.content;
-      const current = index >= latest;
+      const batch = message.role === "user" ? (index === latest ? "user" : undefined)
+        : (index > Math.max(latest, latestAssistant) ? "tool" : undefined);
       const source = message.role === "toolResult" ? message.toolCallId : "user";
       const next: (typeof content)[number][] = [];
       let replaced = false;
@@ -160,7 +165,7 @@ export default function (pi: ExtensionAPI) {
         if (block.type !== "image") next.push(block);
         else {
           replaced = true;
-          next.push({ type: "text", text: await analyze(block, keyFor(source, i, block), current) });
+          next.push({ type: "text", text: await analyze(block, keyFor(source, i, block), batch) });
         }
       }
       if (message.role === "user" && !content.some(b => b.type === "image")) {
@@ -168,10 +173,10 @@ export default function (pi: ExtensionAPI) {
         for (const [i, path] of clipboardPaths(userText).entries()) {
           const key = keyFor(path, i);
           const previous = cache.get(key);
-          if (!current && !previous) continue;
+          if (!batch && !previous) continue;
           let result = previous;
           if (!result) {
-            try { result = await analyze(await clipboardImage(path), key, true); }
+            try { result = await analyze(await clipboardImage(path), key, batch); }
             catch { result = failure; }
           }
           next.push({ type: "text", text: result });
