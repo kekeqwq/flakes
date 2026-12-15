@@ -2,8 +2,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const origin = "https://pc.tail5e192.ts.net";
 const maxBytes = 8 * 1024 * 1024;
@@ -23,10 +23,29 @@ export function isPcModel(model: { baseUrl: string } | undefined): boolean {
   }
 }
 
-async function clipboardImage(path: string): Promise<Image> {
-  // A bare path is only promoted for Rex clipboard files directly in this
-  // user's temporary directory. Never read a URL or follow a file symlink.
-  if (await realpath(dirname(path)) !== await realpath(tmpdir())) throw new Error("outside clipboard directory");
+const rexUploadRoot = (home: string) => join(home, "Library/Application Support/rex/uploads");
+const uuid = "[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}";
+const rexUploadPath = new RegExp(`^\\d+-[a-f0-9]+/${uuid}/${uuid}/rex-clipboard-${uuid}\\.(?:png|jpe?g)$`, "i");
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function clipboardPaths(text: string, home = homedir()): string[] {
+  const root = rexUploadRoot(home);
+  const roots = [root, root.replaceAll(" ", "\\ ")].map(escapeRegex).join("|");
+  const tmp = /(?<![\w/])\/(?:private\/)?var\/folders\/[\w-]+\/[\w-]+\/T\/rex-clipboard-[a-f0-9-]+\.(?:png|jpe?g)(?![\w./%\\-])/gi;
+  const uploads = new RegExp(`(?<![\\w/])(?:${roots})/(${rexUploadPath.source.slice(1, -1)})(?![\\w./%\\\\-])`, "gi");
+  return [...new Set([...text.matchAll(tmp)].map(m => m[0])
+    .concat([...text.matchAll(uploads)].map(m => join(root, m[1]))))].slice(0, maxImages);
+}
+
+export async function clipboardImage(path: string, home = homedir()): Promise<Image> {
+  // Only Rex clipboard paths in the temp or managed upload tree are allowed.
+  // Reject symlinked upload directories, and open the final file without following links.
+  const root = rexUploadRoot(home);
+  const parent = await realpath(dirname(path));
+  const validUpload = path.startsWith(root + "/") && rexUploadPath.test(path.slice(root.length + 1)) &&
+    parent === join(await realpath(home), dirname(path).slice(home.length + 1));
+  if (!validUpload && (!/^rex-clipboard-[a-f0-9-]+\.(?:png|jpe?g)$/i.test(path.split("/").at(-1) ?? "") ||
+      parent !== await realpath(tmpdir()))) throw new Error("outside clipboard directory");
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
@@ -146,8 +165,7 @@ export default function (pi: ExtensionAPI) {
       }
       if (message.role === "user" && !content.some(b => b.type === "image")) {
         const userText = content.flatMap(b => b.type === "text" ? [b.text] : []).join("\n");
-        const paths = [...new Set(userText.match(/\/(?:private\/)?var\/folders\/[\w-]+\/[\w-]+\/T\/rex-clipboard-[a-f0-9-]+\.(?:png|jpe?g)\b/gi) ?? [])].slice(0, maxImages);
-        for (const [i, path] of paths.entries()) {
+        for (const [i, path] of clipboardPaths(userText).entries()) {
           const key = keyFor(path, i);
           const previous = cache.get(key);
           if (!current && !previous) continue;

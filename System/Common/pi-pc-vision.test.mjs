@@ -1,6 +1,47 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import install, { isPcModel, inspectImage } from "./pi-pc-vision.ts";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import install, { isPcModel, inspectImage, clipboardPaths, clipboardImage } from "./pi-pc-vision.ts";
+
+const uuid = "23b43513-e94f-4f14-8d20-d3468c1e27e2";
+const upload = home => join(home, "Library/Application Support/rex/uploads", "1377-99c90c721c06ed90", uuid, uuid, `rex-clipboard-${uuid}.png`);
+
+test("Rex uploads accept literal and shell-escaped spaces for this user only", () => {
+  const home = "/Users/test.user";
+  const path = upload(home);
+  assert.deepEqual(clipboardPaths(`${path.replaceAll(" ", "\\ ")} 读图\n${path}`, home), [path]);
+  for (const bad of [upload("/Users/other"), `https://example.com${path}`, `${path}.bak`,
+    path.replace("/uploads/", "/uploads/../uploads/")]) assert.deepEqual(clipboardPaths(bad, home), [], bad);
+  const tmp = "/var/folders/ab/cd/T/rex-clipboard-a1.png";
+  assert.deepEqual(clipboardPaths(`${tmp} 看一下`, home), [tmp]);
+});
+
+test("Rex uploads enforce the real directory, file type and no symlinks", async () => {
+  const home = await mkdtemp(join(tmpdir(), "pc-vision-"));
+  const path = upload(home);
+  const data = Buffer.from("89504e470d0a1a0a", "hex");
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, data);
+    assert.deepEqual(await clipboardImage(path, home), { type: "image", mimeType: "image/png", data: data.toString("base64") });
+    await writeFile(path, "not an image");
+    await assert.rejects(clipboardImage(path, home), /invalid image header/);
+    await rm(path);
+    const outside = join(home, "outside");
+    await mkdir(outside);
+    const target = join(outside, `rex-clipboard-${uuid}.png`);
+    await writeFile(target, data);
+    await symlink(target, path);
+    await assert.rejects(clipboardImage(path, home), { code: "ELOOP" });
+    await rm(dirname(path), { recursive: true });
+    await symlink(outside, dirname(path));
+    await assert.rejects(clipboardImage(path, home), /outside clipboard directory/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
 
 const baseUrl = "https://pc.tail5e192.ts.net/v1";
 const img = data => ({ type: "image", mimeType: "image/png", data });
