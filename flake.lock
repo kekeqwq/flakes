@@ -501,11 +501,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797461535,
-        "narHash": "sha256-i+sjXNb9id8RFinEdwMS0W7+KjPoeRm0D05KrocGcvk=",
+        "lastModified": 1797462130,
+        "narHash": "sha256-Z9+VoN5mNRbR0p80Tx/RjhcSjEzz0iOuhW0yxfBxSeA=",
         "owner": "kekeqwq",
         "repo": "surface.nix",
-        "rev": "59081a88d23e69a827d053c9aac03bfb91f78f5a",
+        "rev": "6a0e9c1069f6c07a2fa31200671b81fb86186623",
         "type": "github"
       },
       "original": {
