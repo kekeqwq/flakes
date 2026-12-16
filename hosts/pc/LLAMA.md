@@ -12,7 +12,14 @@ PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、
 
 `nix build .#pc-strata-candidate --no-link --print-out-paths` 在 PC 构建上游 0.2.32 的 AMD Qwen4 引擎 0.1.81，不会激活。`strata-ab.py` 用当前路由 JSON 和现有 pack 串行比较候选和基线，不读 Pi 会话。先在空闲时 `/llama stop`，也不要同时跑生图。用路由 JSON 中的 `python` 启动脚本（包含 Pillow）：`strata-ab.py ROUTER_JSON CANDIDATE_STORE_PATH NEW_OUTPUT_DIR --long`。脚本只开 loopback，若发现日用模型启动会终止。`--recovery-only` 只测 Atomic 的恢复配置；要覆盖单 token 恢复，传入启用了 `recoverRepeatedTokens` 的包。
 
-TITAN 暂留 0.1.79：同权重、219K / Q4 KV、无 MTP 下，0.1.81 读图和 178K 检索正确，但一次工具回归未发出 `check_build` 调用，0.1.79 正常往返。不能用上游其他量化、GPU 或带 MTP 的数字替代这台 PC 的结果。
+日用暂留 0.1.79：同权重、219K / Q4 KV、无 MTP 下，四组都读对色块、检索到 178K 输入内的票号，整卡峰值约 15.35–15.37 GiB；TITAN 在 0.1.81 的同一工具用例未发出 `check_build` 调用，0.1.79 正常往返。
+
+| 模型 | 约 26.5K 冷提示首字（两次均值） | 178K 检索首字 | 工具往返（0.1.79 → 0.1.81） |
+|---|---:|---:|---|
+| TITAN | 11.57 → 12.45 s | 82.53 → 83.72 s | 通过 → 未调用 |
+| Atomic | 17.95 → 20.31 s | 124.59 → 127.93 s | 通过 → 通过 |
+
+Atomic 新版首轮有两次 6–8 秒 AMD 驱动迁移显存停顿且与系统构建重叠；不能把那两次生成变慢归因于引擎本身。随后启用上游恢复配置的新版短测平均 60.71 tok/s、读图与工具正常。原始结果位于 PC `~/.local/state/strata-ab-032/`；这些是筛选数据，不是多轮统计或长会话稳定性保证。
 
 Atomic 单独启用 `reasoning_loop_recovery = "recover"`，并将单 token 连续重复也纳入上游已有的一次性推理恢复。保留已经流式返回的前缀与原请求输出预算；图片、最终答复、取消请求、以及恢复后再次撞到停止条件时不强行恢复，也不把真实 `length` 改写为 `stop`。两模型 ID、权重与 219K 配置不变。包构建时运行上游及新增的重复推理单测。
 
