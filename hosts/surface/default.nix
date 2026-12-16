@@ -21,6 +21,7 @@ in
   ];
 
   networking.hostName = "surface";
+  my.passwordlessSudo.enable = true;
   networking.networkmanager.enable = true;
 
   # This Surface kernel does not ship CONFIG_TUN. Rex only needs inbound

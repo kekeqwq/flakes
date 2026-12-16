@@ -190,7 +190,15 @@ assert !cfg.boot.loader.grub.enable && cfg.boot.loader.systemd-boot.enable;
 assert cfg.boot.loader.systemd-boot.consoleMode == "auto";
 assert !lib.any (lib.hasPrefix "plymouth.use-simpledrm") cfg.boot.kernelParams;
 assert cfg.system.activationScripts.surfacePrivateFirmware.deps == [ "udevd" ];
-assert !(lib.any (rule: builtins.elem "keke" rule.users) cfg.security.sudo.extraRules);
+assert cfg.security.sudo.enable;
+assert lib.any (
+  rule:
+  rule.users == [ "keke" ]
+  && rule.groups == [ ]
+  && lib.any (
+    cmd: builtins.isAttrs cmd && cmd.command == "ALL" && cmd.options == [ "NOPASSWD" ]
+  ) rule.commands
+) cfg.security.sudo.extraRules;
 assert cfg.security.sudo.wheelNeedsPassword;
 assert
   cfg.services.openssh.enable && !(cfg.services.openssh.settings.PermitEmptyPasswords or false);

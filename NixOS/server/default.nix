@@ -8,6 +8,7 @@
     ./qbittorrent.nix
     ./luks.nix
     ./security-keys.nix
+    ./sudo.nix
   ];
 
   # Only the physical short power press and lid close initiate sleep through
