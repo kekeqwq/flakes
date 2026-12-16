@@ -162,7 +162,14 @@ in
   };
   boot.loader.timeout = 5;
   # The 888 MiB ESP needs room for both systemd-boot's staged files and
-  # Denali's private UKIs. Check that the last booted generation stays among
-  # the two rollback entries before deploying another generation.
-  boot.loader.systemd-boot.configurationLimit = 3;
+  # Denali's private UKIs. Four generations keep the booted one plus three
+  # rollbacks, so the system that is running survives the deployment of the
+  # next one instead of having its own UKI pruned mid-install. Measured
+  # 2026-12-17: each generation UKI is ~55 MiB (Gen 52 56.2, Gen 53/54 54.7),
+  # the ESP also carries ~134 MiB of Image/initrd files that no boot entry
+  # references, and 309 MiB of 888 MiB was used. Four UKIs therefore project
+  # to ~361 MiB used and ~527 MiB free, leaving room for one staged ~56 MiB
+  # UKI. Recheck the last booted generation is still selectable before each
+  # deployment, and raise this further only after redoing that arithmetic.
+  boot.loader.systemd-boot.configurationLimit = 4;
 }
