@@ -27,6 +27,11 @@ in
 assert surface.pkgs.stdenv.hostPlatform.system == "aarch64-linux";
 assert cfg.my.desktop.enable && cfg.programs.niri.enable;
 assert cfg.surface.devices.denali.enable;
+# The daily host must not silently opt into build-only hardware experiments.
+assert nativeTouch && cfg.surface.devices.denali.touchscreen.native.panelRecovery;
+assert !cfg.surface.devices.denali.touchscreen.native.pen.enable;
+assert !cfg.surface.devices.denali.iris.enable;
+assert !cfg.surface.devices.denali.vbusCutoff.enable;
 assert cfg.services.iptsd.enable == !nativeTouch;
 assert (cfg.systemd.services ? denali-iptsd) == !nativeTouch;
 assert
