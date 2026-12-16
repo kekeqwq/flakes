@@ -57,11 +57,13 @@ in
 assert !(enabled.options ? jovian);
 assert !(disabled.options ? jovian);
 assert c.myuser.name == "keke";
-assert lib.all (cfg: cfg.services.openssh.enable && cfg.services.openssh.settings.Macs == rexSshMacs) [
-  c
-  off
-  deck.config
-];
+assert lib.all
+  (cfg: cfg.services.openssh.enable && cfg.services.openssh.settings.Macs == rexSshMacs)
+  [
+    c
+    off
+    deck.config
+  ];
 assert c.networking.hostName == "desktop-module-check";
 assert c.programs.niri.enable && c.services.greetd.enable && !c.services.greetd.restart;
 assert c.boot.plymouth.enable && !off.boot.plymouth.enable;
@@ -265,7 +267,11 @@ assert builtins.getContext c.home-manager.users.keke.programs.swaylock.settings.
 assert !c.my.desktop.snipaste.enable;
 assert !(c.home-manager.users.keke.systemd.user.services ? snipaste);
 assert lib.all (
-  p: !(builtins.elem (p.pname or (p.name or "")) [ "snipaste" "pin-clipboard" ])
+  p:
+  !(builtins.elem (p.pname or (p.name or "")) [
+    "snipaste"
+    "pin-clipboard"
+  ])
 ) c.home-manager.users.keke.home.packages;
 assert lib.hasInfix "screenshot-path null" (builtins.readFile ../NixOS/desktop/niri/config.kdl);
 assert !off.home-manager.users.keke.programs.ghostty.enable;

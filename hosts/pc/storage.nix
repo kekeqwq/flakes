@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   pool = "pcpool";
   luks = config.my.luks;
@@ -10,15 +15,22 @@ let
   mapperUnits = map mapperUnit (builtins.attrNames members);
   native = "${config.boot.initrd.systemd.package}/bin/systemd-cryptsetup";
   opts = "tries=0,fido2-device=auto,fido2-pin=no,fido2-up=yes,fido2-uv=no,token-timeout=${toString luks.fido2.deviceTimeoutSeconds}s";
-  attach = pkgs.writeShellScript "pc-luks-attach" (builtins.readFile ../../NixOS/server/luks-attach-with-recovery.sh);
-  checkedAttach = pkgs.runCommand "pc-checked-luks-attach" {
-    crypttab = config.boot.initrd.systemd.contents."/etc/crypttab".source;
-  } ''
-    ${lib.concatStringsSep "\n" (lib.mapAttrsToList (name: device: ''
-      grep -Fxq -- '${name} ${device} - ${opts}' "$crypttab" || { echo 'Unexpected crypttab for ${name}' >&2; exit 1; }
-    '') members)}
-    cp ${attach} "$out"
-  '';
+  attach = pkgs.writeShellScript "pc-luks-attach" (
+    builtins.readFile ../../NixOS/server/luks-attach-with-recovery.sh
+  );
+  checkedAttach =
+    pkgs.runCommand "pc-checked-luks-attach"
+      {
+        crypttab = config.boot.initrd.systemd.contents."/etc/crypttab".source;
+      }
+      ''
+        ${lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (name: device: ''
+            grep -Fxq -- '${name} ${device} - ${opts}' "$crypttab" || { echo 'Unexpected crypttab for ${name}' >&2; exit 1; }
+          '') members
+        )}
+        cp ${attach} "$out"
+      '';
   earlyDataset = dataset: {
     device = "${pool}/${dataset}";
     fsType = "zfs";
@@ -45,25 +57,36 @@ in
 
   boot.initrd.systemd = {
     storePaths = [ checkedAttach ];
-    services = lib.mapAttrs' (name: device: lib.nameValuePair "systemd-cryptsetup@${name}" (
-      {
-        overrideStrategy = "asDropin";
-        serviceConfig.ExecStart = [
-          ""
-          "${checkedAttach} ${native} ${name} ${device} ${opts}"
-        ];
-      }
-      # Only one request talks to the physical authenticator at a time.
-      // lib.optionalAttrs (name == "pcrootb") {
-        requires = [ (mapperUnit "pcroota") "systemd-cryptsetup@pcroota.service" ];
-        after = [ (mapperUnit "pcroota") "systemd-cryptsetup@pcroota.service" ];
-      }
-    )) members // {
-      "zfs-import-${pool}" = {
-        requires = mapperUnits;
-        after = mapperUnits;
+    services =
+      lib.mapAttrs' (
+        name: device:
+        lib.nameValuePair "systemd-cryptsetup@${name}" (
+          {
+            overrideStrategy = "asDropin";
+            serviceConfig.ExecStart = [
+              ""
+              "${checkedAttach} ${native} ${name} ${device} ${opts}"
+            ];
+          }
+          # Only one request talks to the physical authenticator at a time.
+          // lib.optionalAttrs (name == "pcrootb") {
+            requires = [
+              (mapperUnit "pcroota")
+              "systemd-cryptsetup@pcroota.service"
+            ];
+            after = [
+              (mapperUnit "pcroota")
+              "systemd-cryptsetup@pcroota.service"
+            ];
+          }
+        )
+      ) members
+      // {
+        "zfs-import-${pool}" = {
+          requires = mapperUnits;
+          after = mapperUnits;
+        };
       };
-    };
     units = lib.genAttrs mapperUnits (_: {
       overrideStrategy = "asDropin";
       text = ''

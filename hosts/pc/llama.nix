@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   strata = import ./strata-package.nix {
     inherit pkgs;
@@ -19,7 +24,8 @@ let
     titan = "Qwen4-35B-A3B-UD-Q4_K_M";
     atomic = "Qwen4-35B-A3B-Uncensored-AD-IQ3_S";
   };
-  worker = key: base:
+  worker =
+    key: base:
     let
       name = "qwen4-${key}";
       folder = "${packs}/${key}";
@@ -28,46 +34,88 @@ let
       ple = "${models}/${key}/${base}-00002-of-00002.gguf";
       projector = "${models}/${key}/mmproj-bf16.gguf";
       template = "${pack}/tokenizer/chat_template.jinja";
-    in {
+    in
+    {
       inherit template;
-      required = [ trunk ple projector template "${pack}/native_experts.txt" "${pack}/dense.bin" "${packs}/expert-profile.bin" ];
-      file = pkgs.writeText "pc-strata-${key}.json" (builtins.toJSON ({
-        exe = "${strata}/bin/strata";
-        cwd = state;
-        log = "${state}/${key}-engine.log";
-        tokenizer = "${pack}/tokenizer";
-        model_name = name;
-        arch = "qwen4exp";
-        args = [
-          "--pack" pack "--native" trunk "--native-dense-gguf" trunk
-          "--ple-gguf" ple "--ple-io" "mmap"
-          "--expert-profile" "${packs}/expert-profile.bin" "--expert-cache" "auto"
-          "--prefill" "4096" "--max-context" (toString context) "--kv" "q4_0"
-          "--vram-reserve-mib" "768" "--spec" "2" "--suffix-draft" "0"
-          "--conversation-cache-mib" "0" "--vision"
-        ]; # --spec 2 selects the native path; no drafter is loaded.
-        vision = {
-          exe = "${strata}/bin/strata-vision";
-          mmproj = projector;
-          model = trunk;
-          gpu = false;
-          max_tokens = 1024;
-        };
-      } // lib.optionalAttrs (key == "atomic") {
-        # Recover once from a reasoning loop; never disguise a true length stop.
-        reasoning_loop_recovery = "recover";
-      }));
+      required = [
+        trunk
+        ple
+        projector
+        template
+        "${pack}/native_experts.txt"
+        "${pack}/dense.bin"
+        "${packs}/expert-profile.bin"
+      ];
+      file = pkgs.writeText "pc-strata-${key}.json" (
+        builtins.toJSON (
+          {
+            exe = "${strata}/bin/strata";
+            cwd = state;
+            log = "${state}/${key}-engine.log";
+            tokenizer = "${pack}/tokenizer";
+            model_name = name;
+            arch = "qwen4exp";
+            args = [
+              "--pack"
+              pack
+              "--native"
+              trunk
+              "--native-dense-gguf"
+              trunk
+              "--ple-gguf"
+              ple
+              "--ple-io"
+              "mmap"
+              "--expert-profile"
+              "${packs}/expert-profile.bin"
+              "--expert-cache"
+              "auto"
+              "--prefill"
+              "4096"
+              "--max-context"
+              (toString context)
+              "--kv"
+              "q4_0"
+              "--vram-reserve-mib"
+              "768"
+              "--spec"
+              "2"
+              "--suffix-draft"
+              "0"
+              "--conversation-cache-mib"
+              "0"
+              "--vision"
+            ]; # --spec 2 selects the native path; no drafter is loaded.
+            vision = {
+              exe = "${strata}/bin/strata-vision";
+              mmproj = projector;
+              model = trunk;
+              gpu = false;
+              max_tokens = 1024;
+            };
+          }
+          // lib.optionalAttrs (key == "atomic") {
+            # Recover once from a reasoning loop; never disguise a true length stop.
+            reasoning_loop_recovery = "recover";
+          }
+        )
+      );
     };
-  routerConfig = pkgs.writeText "pc-strata-router.json" (builtins.toJSON {
-    inherit port context;
-    inherit python;
-    worker_port = workerPort;
-    server = "${strata}/share/strata/serve/server.py";
-    models = lib.mapAttrs' (key: base: lib.nameValuePair "qwen4-${key}" (worker key base)) names;
-  });
+  routerConfig = pkgs.writeText "pc-strata-router.json" (
+    builtins.toJSON {
+      inherit port context;
+      inherit python;
+      worker_port = workerPort;
+      server = "${strata}/share/strata/serve/server.py";
+      models = lib.mapAttrs' (key: base: lib.nameValuePair "qwen4-${key}" (worker key base)) names;
+    }
+  );
   prepare = pkgs.writeShellApplication {
     name = "pc-strata-prepare";
-    runtimeInputs = [ pkgs.coreutils pkgs.util-linux ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.util-linux
+    ];
     text = ''
       umask 077
       case "''${1:-titan}" in
@@ -109,13 +157,19 @@ let
   };
 in
 {
-  environment.systemPackages = [ fetchModels prepare ];
+  environment.systemPackages = [
+    fetchModels
+    prepare
+  ];
 
   # Keep the unit name and the Pi protocol stable; no llama.cpp worker remains.
   systemd.services.pc-llama = {
     description = "PC Strata HIP model router (TITAN / Atomic backup)";
     wantedBy = [ "multi-user.target" ];
-    unitConfig.RequiresMountsFor = [ models packs ];
+    unitConfig.RequiresMountsFor = [
+      models
+      packs
+    ];
     environment.XDG_CACHE_HOME = state;
     serviceConfig = {
       User = "keke";

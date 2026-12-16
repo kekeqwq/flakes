@@ -1,10 +1,17 @@
-"""Add a stop action to Pi's built-in llama.cpp router command."""
+"""Patch Pi's built-in llama.cpp command and its local session selection."""
 
 import sys
 from pathlib import Path
 
-path = Path(sys.argv[1]) / "packages/coding-agent/src/extensions/llama/index.ts"
-source = path.read_text()
+src = Path(sys.argv[1]) / "packages/coding-agent/src"
+path = src / "extensions/llama/index.ts"
+source = 'import { installPcSync } from "./pc-sync.ts";\n' + path.read_text()
+old = "pi.registerProvider(provider.provider);"
+assert source.count(old) == 1, "Pi llama.cpp registration changed"
+source = source.replace(old, old + "\n\tconst followPc = installPcSync(pi);")
+old = "\t\treturn current;"
+assert source.count(old) == 1, "Pi /llama catalog sync changed"
+source = source.replace(old, "\t\tawait followPc(ctx);\n" + old)
 old = '''		description: "Manage llama.cpp router models",
 		handler: async (_args, ctx) => {'''
 new = '''		description: "Manage llama.cpp router models (/llama stop unloads all)",
@@ -57,4 +64,20 @@ new = '''			const action = args.trim();
 			}
 			await showLlamaUi(ctx, async (ui) => {'''
 assert source.count(old) == 1, "Pi /llama command handler changed"
+path.write_text(source.replace(old, new))
+
+# A session_start listener alone is too late: Pi may already have picked a
+# cloud model for an unavailable local ID, or exited with no models in print mode.
+path = src / "core/sdk.ts"
+source = 'import { pcStartup } from "../extensions/llama/pc-sync.ts";\n' + path.read_text()
+old = '''	if (!model) {
+		const result = await findInitialModel({'''
+new = '''	const pc = !model && await pcStartup(modelRuntime,
+		hasExistingSession && sessionModel ? sessionModel.provider : settingsManager.getDefaultProvider());
+	if (pc) {
+		model = pc.model;
+		modelFallbackMessage = model ? undefined : "No PC model ready. Use /llama to load one.";
+	} else if (!model) {
+		const result = await findInitialModel({'''
+assert source.count(old) == 1, "Pi initial model fallback changed"
 path.write_text(source.replace(old, new))

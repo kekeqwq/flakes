@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   enabled = config.my.desktop.snipaste.enable && pkgs.stdenv.hostPlatform.isx86_64;
   pin = import ./pin-clipboard.nix { inherit pkgs; };

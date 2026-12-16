@@ -5,7 +5,11 @@ let
     sha256 = "c42d75cbb67985d83ce3e1d93b32894618d782154e6e940acc0dff0f9f079901";
   };
   loader = "${pkgs.glibc}/lib/ld-linux-x86-64.so.2";
-  libraries = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.openssl pkgs.vulkan-loader ];
+  libraries = pkgs.lib.makeLibraryPath [
+    pkgs.stdenv.cc.cc.lib
+    pkgs.openssl
+    pkgs.vulkan-loader
+  ];
 in
 pkgs.runCommand "llama-cpp-b13016-vulkan" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
   mkdir -p "$out/bin" "$out/libexec"

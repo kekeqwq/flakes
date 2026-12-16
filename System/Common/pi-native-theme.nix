@@ -4,6 +4,7 @@ let
   workspacePackages = raw.workspacePackages.overrideAttrs (old: {
     postPatch = (old.postPatch or "") + ''
       ${pkgs.python3}/bin/python3 ${./pi-native-theme-patch.py} .
+      cp ${./pi-llama-sync.ts} packages/coding-agent/src/extensions/llama/pc-sync.ts
       ${pkgs.python3}/bin/python3 ${./pi-llama-stop-patch.py} .
     '';
   });
@@ -15,5 +16,6 @@ package.overrideAttrs (old: {
   installCheckPhase = (old.installCheckPhase or "") + ''
     ${pkgs.nodejs}/bin/node ${./pi-native-theme.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
     ${pkgs.nodejs}/bin/node ${./pi-llama-stop.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
+    ${pkgs.nodejs}/bin/node ${./pi-llama-sync.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
   '';
 })

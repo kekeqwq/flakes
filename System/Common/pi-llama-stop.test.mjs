@@ -2,12 +2,27 @@ import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
-const { default: register } = await import(pathToFileURL(join(process.argv[2], "dist/extensions/llama/index.js")));
+const { default: register } = await import(
+  pathToFileURL(join(process.argv[2], "dist/extensions/llama/index.js"))
+);
 let command;
-register({ registerProvider() {}, registerCommand(name, options) { assert.equal(name, "llama"); command = options; } });
+register({
+  on() {},
+  registerProvider() {},
+  registerCommand(name, options) {
+    assert.equal(name, "llama");
+    command = options;
+  },
+});
 assert.equal(command.getArgumentCompletions("st")[0].value, "stop");
 
-const models = new Map([["live", "loaded"], ["sleep", "sleeping"], ["load", "loading"], ["idle", "unloaded"], ["download", "downloading"]]);
+const models = new Map([
+  ["live", "loaded"],
+  ["sleep", "sleeping"],
+  ["load", "loading"],
+  ["idle", "unloaded"],
+  ["download", "downloading"],
+]);
 const unloaded = [];
 let fail;
 let requests = 0;
@@ -23,18 +38,25 @@ globalThis.fetch = async (url, init) => {
     return Response.json({});
   }
   if (url === `${origin}/models`) {
-    return Response.json({ data: [...models].map(([id, value]) => ({ id, status: { value } })) });
+    return Response.json({
+      data: [...models].map(([id, value]) => ({ id, status: { value } })),
+    });
   }
   throw new Error(`Unexpected request: ${url}`);
 };
 const messages = [];
 let idle = true;
 const ctx = {
-  mode: "tui", isIdle: () => idle,
+  mode: "tui",
+  isIdle: () => idle,
   ui: { notify: (text, level) => messages.push({ text, level }) },
   modelRegistry: {
-    async getProviderAuth() { return { auth: { baseUrl: origin } }; },
-    async refresh() { return { errors: new Map() }; },
+    async getProviderAuth() {
+      return { auth: { baseUrl: origin } };
+    },
+    async refresh() {
+      return { errors: new Map() };
+    },
   },
 };
 try {
@@ -63,4 +85,6 @@ try {
 } finally {
   globalThis.fetch = originalFetch;
 }
-console.log("Pi /llama stop: unloads workers, keeps downloads, reports partial failure");
+console.log(
+  "Pi /llama stop: unloads workers, keeps downloads, reports partial failure",
+);

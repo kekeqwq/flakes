@@ -14,7 +14,9 @@ in
     extraDevices = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };
-      example = { cryptdata = "/dev/disk/by-partuuid/00000000-0000-0000-0000-000000000001"; };
+      example = {
+        cryptdata = "/dev/disk/by-partuuid/00000000-0000-0000-0000-000000000001";
+      };
       description = "Additional boot-time LUKS mappers using the same credential policy. Provision and enroll each volume independently.";
     };
     fido2 = {

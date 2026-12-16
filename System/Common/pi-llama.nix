@@ -7,12 +7,15 @@ let
   knownHosts = pkgs.writeText "pi-pc-image-known-hosts" ''
     ${host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOfZ3Ngjob/iCn4SvCzwn0L36MEsl5mbVpBNsWrGbdF
   '';
+  deployment = {
+    inherit endpoint host;
+    knownHosts = toString knownHosts;
+    ssh = if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/ssh" else "${pkgs.openssh}/bin/ssh";
+  };
+  # Escape the JSON for insertion inside a TypeScript string literal.
+  encodedDeployment = builtins.toJSON (builtins.toJSON deployment);
   extension = pkgs.replaceVars ./pi-pc-image.ts {
-    deployment = builtins.toJSON {
-      inherit endpoint host;
-      knownHosts = toString knownHosts;
-      ssh = if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/ssh" else "${pkgs.openssh}/bin/ssh";
-    };
+    deployment = builtins.substring 1 (builtins.stringLength encodedDeployment - 2) encodedDeployment;
   };
   seed = pkgs.writeShellApplication {
     name = "pi-seed-pc-llama-endpoint";
@@ -26,7 +29,8 @@ in
   myuser.hm.home.file.".pi/agent/extensions/pc-image.ts".source = extension;
   myuser.hm.home.file.".pi/agent/extensions/pc-vision.ts".source = ./pi-pc-vision.ts;
   myuser.hm.home.activation.seedPcLlamaEndpoint =
-    inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run ${seed}/bin/pi-seed-pc-llama-endpoint "$HOME/.pi/agent"
-    '';
+    inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ]
+      ''
+        run ${seed}/bin/pi-seed-pc-llama-endpoint "$HOME/.pi/agent"
+      '';
 }

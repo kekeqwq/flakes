@@ -42,23 +42,36 @@ let
       --replace-fail 'const toolManager = createModelScopedToolManager(pi);' \
         $'installScopedAccess(pi);\n    const toolManager = createModelScopedToolManager(pi);'
   '';
-  webAccessConfig = pkgs.writeText "pi-web-access-config.json" (builtins.toJSON {
-    allowBrowserCookies = pkgs.stdenv.hostPlatform.isDarwin;
-    browserCookies = { browser = "chrome"; profile = "Default"; };
-    provider = if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo";
-    webSearch.allowedProviders = [ (if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo") ];
-    workflow = "none";
-    autoOpenBrowser = false;
-    fetch.allowedModes = [ "readable" "raw" ];
-    fetchRouting = { providers = [ "http" ]; allowRemoteHostedProviders = false; };
-    ssrf.allowRanges = config.my.pi.webAccessFakeIpRanges;
-    toolNames = {
-      webSearch = "access_search";
-      fetchContent = "access_fetch";
-      sourceCheck = "access_sources";
-      getSearchContent = "access_content";
-    };
-  });
+  webAccessConfig = pkgs.writeText "pi-web-access-config.json" (
+    builtins.toJSON {
+      allowBrowserCookies = pkgs.stdenv.hostPlatform.isDarwin;
+      browserCookies = {
+        browser = "chrome";
+        profile = "Default";
+      };
+      provider = if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo";
+      webSearch.allowedProviders = [
+        (if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo")
+      ];
+      workflow = "none";
+      autoOpenBrowser = false;
+      fetch.allowedModes = [
+        "readable"
+        "raw"
+      ];
+      fetchRouting = {
+        providers = [ "http" ];
+        allowRemoteHostedProviders = false;
+      };
+      ssrf.allowRanges = config.my.pi.webAccessFakeIpRanges;
+      toolNames = {
+        webSearch = "access_search";
+        fetchContent = "access_fetch";
+        sourceCheck = "access_sources";
+        getSearchContent = "access_content";
+      };
+    }
+  );
   # Shared Heptabase CLI skill, pinned to one GitHub commit for all platforms.
   # Runtime prerequisite: `heptabase` CLI >= 0.10.0 from the desktop app.
   heptabaseSkills = pkgs.fetchFromGitHub {
@@ -176,13 +189,16 @@ in
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
         # Leave room for tool output in the PC models' context window.
-        compaction.modelOverrides = lib.genAttrs [
-          "llama.cpp/qwen4-titan"
-          "llama.cpp/qwen4-atomic"
-        ] (_: {
-          reserveTokens = 32768;
-          keepRecentTokens = 12288;
-        });
+        compaction.modelOverrides =
+          lib.genAttrs
+            [
+              "llama.cpp/qwen4-titan"
+              "llama.cpp/qwen4-atomic"
+            ]
+            (_: {
+              reserveTokens = 32768;
+              keepRecentTokens = 12288;
+            });
       };
       extensions = [ ];
     };

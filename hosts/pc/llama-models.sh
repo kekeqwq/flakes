@@ -3,8 +3,8 @@ set -euo pipefail
 umask 077
 vision_only=false
 if [[ ${1:-} == --vision-only ]]; then
-  vision_only=true
-  shift
+	vision_only=true
+	shift
 fi
 root=${1:-$HOME/.local/share/pc-llama/models}
 mkdir -p "$root"
@@ -12,17 +12,17 @@ exec 9>"$root/.download.lock"
 flock -n 9
 
 fetch() {
-  local repo=$1 rev=$2 src=$3 target="$root/$4" hash=$5
-  mkdir -p "$(dirname "$target")"
-  if [[ -f "$target" ]]; then
-    printf '%s  %s\n' "$hash" "$target" | sha256sum --check --status
-    return
-  fi
-  printf 'Downloading %s\n' "$src"
-  curl --fail --silent --show-error --location --retry 4 --retry-delay 3 --connect-timeout 20 \
-    --continue-at - --output "$target.part" "https://huggingface.co/$repo/resolve/$rev/$src" || [[ -f "$target.part" ]]
-  printf '%s  %s\n' "$hash" "$target.part" | sha256sum --check
-  mv -- "$target.part" "$target"
+	local repo=$1 rev=$2 src=$3 target="$root/$4" hash=$5
+	mkdir -p "$(dirname "$target")"
+	if [[ -f "$target" ]]; then
+		printf '%s  %s\n' "$hash" "$target" | sha256sum --check --status
+		return
+	fi
+	printf 'Downloading %s\n' "$src"
+	curl --fail --silent --show-error --location --retry 4 --retry-delay 3 --connect-timeout 20 \
+		--continue-at - --output "$target.part" "https://huggingface.co/$repo/resolve/$rev/$src" || [[ -f "$target.part" ]]
+	printf '%s  %s\n' "$hash" "$target.part" | sha256sum --check
+	mv -- "$target.part" "$target"
 }
 
 titan_repo=unsloth/Qwen4-35B-A3B-GGUF
