@@ -1,0 +1,55 @@
+--- a/serve/server.py
++++ b/serve/server.py
+@@ -6791,6 +6791,20 @@
+                                 run_len = run_len + 1 if t == run_tok else 1
+                                 run_tok = t
+                                 if self.repeat_stop_tokens and run_len >= self.repeat_stop_tokens:
++                                    # Use the same one-shot reasoning recovery for a single-token loop.
++                                    # This token hasn't been streamed; keep the prefix and accounting in sync.
++                                    if (self.reasoning_loop_recovery == "recover" and not recovery_count and not emb
++                                            and parser.state == "reasoning" and not parser.buf and not parser.pending
++                                            and not detok.pending() and n < max_new and not cancel.is_set()):
++                                        recover_prompt = focused_recovery_prompt(self.tok, ids, raw_ids[:-1])
++                                        if recover_prompt is not None:
++                                            raw_ids.pop()
++                                            seg.pop()
++                                            n -= 1
++                                            thinking_n -= 1
++                                            repeat_coverage = 1.0
++                                            run_len, run_tok = 0, None
++                                            break
+                                     repeated = True     # #606: a degenerate output, not an answer: end it here
+                                     break
+                                 piece = detok.push(t)
+--- a/serve/test_reasoning_loop_recovery.py
++++ b/serve/test_reasoning_loop_recovery.py
+@@ -134,6 +134,28 @@
+         self.assertLess(events[-1][1]['completion_tokens'], 5000)
+         self.assertEqual(events[-1][1]['reasoning_recoveries'], 0)
+-
++
++    def test_single_token_reasoning_loop_recovers_only_when_enabled(self):
++        for enabled in (False, 'recover'):
++            with self.subTest(enabled=enabled):
++                engine = RecordingEngine(self.tok, ['Checking ' + '=' * 500,
++                    'Verified.\n</think>\nComplete solution.'])
++                service = Service(engine, self.tok, None)
++                service.answer_room = False
++                service.reasoning_loop_recovery = enabled
++                events = list(service.run(self.ids, True, [], 1024, {}, threading.Event()))
++                end = events[-1][1]
++                if enabled:
++                    self.assertEqual(len(engine.calls), 2)
++                    self.assertEqual(end['finish'], 'stop')
++                    self.assertEqual(end['reasoning_recoveries'], 1)
++                    self.assertEqual(engine.calls[1][1], 1024 - len('Checking ') - 255)
++                    self.assertEqual(''.join(e.text or '' for kind, e in events
++                                             if kind == 'event' and e.kind == 'content'), 'Complete solution.')
++                else:
++                    self.assertEqual(len(engine.calls), 1)
++                    self.assertEqual(end['finish'], 'length')
++                    self.assertEqual(end['reasoning_recoveries'], 0)
++
+     def test_disabled_is_one_pass(self):
+         engine, events = self.run_case(False)
+         self.assertEqual(len(engine.calls), 1)

@@ -8,9 +8,17 @@
 
 PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、RustingStrata Vulkan 559.6 秒、Strata HIP 106.3 秒首字，三者均答对。Strata HIP 近满窗整卡峰值约 15.28 GiB；这不代表与 Sunshine 推流并行也有同样余量。原始输出保留在 PC `~/.local/state/pc-engine-bench/`。
 
+## Strata 0.1.81 升级对照与 Atomic 恢复
+
+`nix build .#pc-strata-candidate --no-link --print-out-paths` 在 PC 构建上游 0.2.32 的 AMD Qwen4 引擎 0.1.81，不会激活。`strata-ab.py` 用当前路由 JSON 和现有 pack 串行比较候选和基线，不读 Pi 会话。先在空闲时 `/llama stop`，也不要同时跑生图。用路由 JSON 中的 `python` 启动脚本（包含 Pillow）：`strata-ab.py ROUTER_JSON CANDIDATE_STORE_PATH NEW_OUTPUT_DIR --long`。脚本只开 loopback，若发现日用模型启动会终止。`--recovery-only` 只测 Atomic 的恢复配置；要覆盖单 token 恢复，传入启用了 `recoverRepeatedTokens` 的包。
+
+TITAN 暂留 0.1.79：同权重、219K / Q4 KV、无 MTP 下，0.1.81 读图和 178K 检索正确，但一次工具回归未发出 `check_build` 调用，0.1.79 正常往返。不能用上游其他量化、GPU 或带 MTP 的数字替代这台 PC 的结果。
+
+Atomic 单独启用 `reasoning_loop_recovery = "recover"`，并将单 token 连续重复也纳入上游已有的一次性推理恢复。保留已经流式返回的前缀与原请求输出预算；图片、最终答复、取消请求、以及恢复后再次撞到停止条件时不强行恢复，也不把真实 `length` 改写为 `stop`。两模型 ID、权重与 219K 配置不变。包构建时运行上游及新增的重复推理单测。
+
 ## Pi 长会话读图
 
-使用 `https://pc.tail5e192.ts.net` 的有视觉能力的模型时，`System/Common/pi-pc-vision.ts` 先用当前模型单独处理图片和本轮问题，再把文字观察交回原会话。附图、`read` 返回的图片，以及仅在本机临时目录下的 Rex 剪贴板图片路径都适用。每轮最多三张；再次追问旧图片时请重新附图。不会改写 session 文件中的原图，也不切换模型或转发到其他服务。尾网或视觉请求失败时明确标记失败。只有带图的轮次会发额外请求；该请求可能替换 Strata 的热前缀缓存，接下来的长会话请求可能重新 prefill。
+使用 `https://pc.tail5e192.ts.net` 的有视觉能力的模型时，`System/Common/pi-pc-vision.ts` 先用当前模型单独处理图片和本轮问题，再把文字观察交回原会话。附图、`read` 返回的图片，以及本机临时目录和 Rex 上传目录中的受支持剪贴板路径都适用。附图和每批工具结果各最多三张；旧批次不占新批次配额。再次追问旧图片时请重新附图。不会改写 session 文件中的原图，也不切换模型或转发到其他服务。尾网或视觉请求失败时明确标记失败。只有带图的轮次会发额外请求；该请求可能替换 Strata 的热前缀缓存，接下来的长会话请求可能重新 prefill。
 
 ## 历史：llama.cpp 的 TITAN LAYER 参数试验
 

@@ -1,6 +1,9 @@
 { config, lib, pkgs, ... }:
 let
-  strata = import ./strata-package.nix { inherit pkgs; };
+  strata = import ./strata-package.nix {
+    inherit pkgs;
+    recoverRepeatedTokens = true;
+  };
   python = lib.getExe strata.python;
   models = "/home/keke/.local/share/pc-llama/models";
   packs = "/home/keke/.local/share/pc-strata/engine-${strata.engineVersion}";
@@ -28,7 +31,7 @@ let
     in {
       inherit template;
       required = [ trunk ple projector template "${pack}/native_experts.txt" "${pack}/dense.bin" "${packs}/expert-profile.bin" ];
-      file = pkgs.writeText "pc-strata-${key}.json" (builtins.toJSON {
+      file = pkgs.writeText "pc-strata-${key}.json" (builtins.toJSON ({
         exe = "${strata}/bin/strata";
         cwd = state;
         log = "${state}/${key}-engine.log";
@@ -50,7 +53,10 @@ let
           gpu = false;
           max_tokens = 1024;
         };
-      });
+      } // lib.optionalAttrs (key == "atomic") {
+        # Recover once from a reasoning loop; never disguise a true length stop.
+        reasoning_loop_recovery = "recover";
+      }));
     };
   routerConfig = pkgs.writeText "pc-strata-router.json" (builtins.toJSON {
     inherit port context;

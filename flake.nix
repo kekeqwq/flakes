@@ -127,6 +127,10 @@
         modules = [ ./hosts/pc-live ];
       };
       packages.x86_64-linux.pc-live-iso = self.nixosConfigurations.pc-live.config.system.build.isoImage;
+      packages.x86_64-linux.pc-strata-candidate = import ./hosts/pc/strata-package.nix {
+        pkgs = pkgsFor.x86_64-linux;
+        candidate = true;
+      };
       nixosConfigurations.surface = mkNixos {
         system = "aarch64-linux";
         modules = [ ./hosts/surface ];
