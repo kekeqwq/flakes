@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import random
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -52,8 +53,8 @@ def corpus(rows, seed):
     return '\n'.join(lines)
 
 
-def ask(model, messages, limit, thinking=False, **extra):
-    body = dict(model=model, messages=messages, max_tokens=limit, temperature=0, stream=True,
+def ask(model, messages, limit, thinking=False, temperature=0, **extra):
+    body = dict(model=model, messages=messages, max_tokens=limit, temperature=temperature, stream=True,
                 stream_options={'include_usage': True}, chat_template_kwargs={'enable_thinking': thinking}, **extra)
     start = time.monotonic()
     first = last = finish = usage = None
@@ -90,11 +91,122 @@ def ask(model, messages, limit, thinking=False, **extra):
                 max_tokens=limit, finish=finish, usage=usage, answer=''.join(text), calls=list(calls.values()))
 
 
-def run(config, name, label, root, candidate=None, long=False, recover=False):
+BUILD_TOOL = {'type': 'function', 'function': {
+    'name': 'check_build', 'description': 'Get status by build ID',
+    'parameters': {'type': 'object', 'properties': {'id': {'type': 'string'}}, 'required': ['id']}}}
+
+
+def red_image(trial):
+    png = io.BytesIO()
+    Image.new('RGB', (256, 256), (235, 21, 15)).save(png, format='PNG')
+    img = 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode()
+    return trial('vision', ({'type': 'image_url', 'image_url': {'url': img}},
+                            {'type': 'text', 'text': 'Name the color in one English word.'}), 24)
+
+
+def compare_workload(trial, long):
+    """Measure generation separately from correctness. No response is executed."""
+    checks = {}
+
+    def image():
+        out = red_image(trial)
+        checks['vision'] = out['finish'] == 'stop' and out['answer'].strip(' .!*\n').lower() == 'red'
+
+    def tool_probe(i, build, ticket):
+        msgs = [{'role': 'user', 'content': f'Use check_build with ID {build} and report the returned ticket.'}]
+        out = trial(f'tool-{i}', msgs, 192, tools=[BUILD_TOOL])
+        checks[f'{build}-{i}'] = False
+        if out['finish'] != 'tool_calls' or len(out['calls']) != 1:
+            return
+        call = out['calls'][0]
+        try:
+            if (not call['id'] or call['function']['name'] != 'check_build' or
+                    json.loads(call['function']['arguments']) != {'id': build}):
+                return
+        except ValueError:
+            return
+        result = trial(f'result-{i}', msgs + [{'role': 'assistant', 'content': None, 'tool_calls': [call]},
+                       {'role': 'tool', 'tool_call_id': call['id'], 'content': json.dumps({'ticket': ticket})}],
+                       256, tools=[BUILD_TOOL])
+        checks[f'{build}-{i}'] = result['finish'] == 'stop' and ticket in result['answer']
+
+    tool_probe(0, 'Juniper', 'JUNIPER-493815')
+    tool_probe(1, 'Aster', 'SKY-512863')
+    tool_probe(2, 'Oak', 'ICE-726439')
+    calc = trial('arithmetic', 'What is 137 times 21? Respond only with the integer.', 2048,
+                 thinking=True, temperature=1.0, seed=207)
+    checks['arithmetic'] = calc['finish'] == 'stop' and calc['answer'].replace(',', '').strip(' .*\n') == '2877'
+    # Fixed budgets: length is expected here; don't score these as finished answers.
+    code = ('Write a complete Python 3 module implementing an LRU cache with TTL, explicit monotonic clock injection, '
+            'per-key expiration and an RLock, then give 6 unittest cases including fake time and eviction tests. '
+            'Code only, with type hints and comments.')
+    chinese = '用中文给一个在维护 Python 工具的工程师写一篇技术笔记，比较多线程、异步、进程池在网络 IO、CPU 密集任务中的取舍。至少写一千字，先写三个实际例子，再量化吞吐量、尾延迟对选型的影响。'
+    for i in range(3):
+        seed = 207 + i
+        trial(f'code-{i}', code, 384)
+        trial(f'chinese-{i}', chinese, 320, temperature=0.7, seed=seed)
+        msg = corpus(520, 901+i) + '\nGive the Juniper ticket, then explain why cold and warm cache measurements differ in 200 words.'
+        answer = trial(f'cold-{i}', msg, 192)
+        checks[f'ticket-{i}'] = 'JUNIPER-493815' in answer['answer']
+        trial(f'follow-{i}', [{'role': 'user', 'content': msg}, {'role': 'assistant', 'content': answer['answer']},
+                              {'role': 'user', 'content': 'Write Python benchmark code to track those metrics. Include a CLI.'}], 384,
+              temperature=0.7, seed=seed)
+        trial(f'thinking-{i}', code, 512, thinking=True, temperature=1.0, seed=seed)
+    if long:
+        lines = corpus(4220, 803).splitlines()
+        lines.insert(40, 'The access label for Maple is AMBER-275834.')
+        lines.insert(-42, 'The access label for Birch is GREEN-683129.')
+        lines.append('Return only the Maple label, the Juniper verification ticket, and the Birch label, in order.')
+        messages = [{'role': 'user', 'content': '\n'.join(lines)}]
+        out = trial('long', messages, 96)
+        a, b, c = (out['answer'].find(k) for k in ('AMBER-275834', 'JUNIPER-493815', 'GREEN-683129'))
+        checks['long'] = out['usage']['prompt_tokens'] >= 210000 and out['finish'] == 'stop' and 0 <= a < b < c
+        for i in range(3):
+            messages.extend([{'role': 'assistant', 'content': out['answer']},
+                             {'role': 'user', 'content': [code, chinese, 'Write a full test module for the LRU cache.'][i]}])
+            out = trial(f'long-follow-{i}', messages, 384, temperature=0.7, seed=207+i)
+        image()
+        messages.extend([{'role': 'assistant', 'content': out['answer']},
+                         {'role': 'user', 'content': 'Repeat only the original Juniper ticket.'}])
+        out = trial('resume-after-image', messages, 64)
+        checks['resume'] = out['finish'] == 'stop' and 'JUNIPER-493815' in out['answer']
+    else:
+        image()
+    tool_probe(3, 'Juniper', 'JUNIPER-493815')
+    return checks
+
+
+def full_budget(samples):
+    return {k for k, r in samples.items() if r['decode'] and r['usage']['completion_tokens'] == r['max_tokens']}
+
+
+def fixed_summary(samples, keys=None):
+    # First token belongs to TTFT. Never average per-request rates or count short
+    # answers as full-budget samples. Include all stalls in elapsed time.
+    prefixes = ('code-', 'chinese-', 'cold-', 'follow-', 'thinking-', 'long-follow-')
+    runs = {k: r for k, r in samples.items() if k.startswith(prefixes)}
+    if keys is None:
+        keys = full_budget(runs)
+    complete = [r for k, r in runs.items() if k in keys]
+    tokens = sum(r['max_tokens'] - 1 for r in complete)
+    seconds = sum((r['max_tokens'] - 1) / r['decode'] for r in complete)
+    return dict(samples=len(complete), skipped=len(runs) - len(complete),
+                decode=round(tokens / seconds, 2) if seconds else None,
+                total=round(sum(r['total'] for r in complete), 3))
+
+
+def run(config, name, label, root, candidate=None, long=False, recover=False, acceptance=False):
     check_idle()
+    with socket.socket() as sock:
+        if not sock.connect_ex(('127.0.0.1', PORT)):
+            raise RuntimeError('The benchmark port is already in use')
     spec = config['models'][name]
     src = Path(spec['file'])
     worker = json.loads(src.read_text())
+    if acceptance:
+        args = worker['args']
+        if args[args.index('--max-context') + 1] != '219000' or not all(Path(p).is_file() for p in spec['required']):
+            raise RuntimeError(f'{name}: wrong context or missing pack files in {src}')
     prefix = root / f'{label}-{name}'
     server = config['server']
     if candidate:
@@ -120,7 +232,7 @@ def run(config, name, label, root, candidate=None, long=False, recover=False):
             last = time.monotonic()
             while not done.wait(.2):
                 peak = max(peak, int(VRAM.read_text()))
-                if time.monotonic() - last > 3:
+                if time.monotonic() - last > 1:
                     last = time.monotonic()
                     try:
                         check_idle()
@@ -146,25 +258,33 @@ def run(config, name, label, root, candidate=None, long=False, recover=False):
                 raise RuntimeError(f'worker did not become ready: {prefix}.server.log')
             log(engine=label, model=name, test='startup', seconds=round(time.monotonic()-start, 2))
 
+            samples = {}
+
             def trial(test, msg, limit=128, **kw):
                 messages = ([{'role': 'user', 'content': msg}] if isinstance(msg, (str, tuple)) else msg)
                 result = ask(name, messages, limit, **kw)
                 log(engine=label, model=name, test=test, **result)
+                if acceptance:
+                    if not result['usage']:
+                        raise RuntimeError(f'{name}: missing usage for {test}')
+                    samples[test] = result
                 return result
 
             trial('warmup', 'Say hello in one sentence.', 32)
+            if acceptance:
+                checks = compare_workload(trial, long)
+                if long and int(args[args.index('--conversation-cache-mib') + 1]) > 0:
+                    usage = samples['resume-after-image']['usage']
+                    checks['cache-restored'] = usage.get('prompt_tokens_details', {}).get('cached_tokens', 0) >= 210000
+                log(engine=label, model=name, test='quality', checks=checks, fixed=fixed_summary(samples))
+                return all(checks.values()), samples
             for rep in range(2):
                 trial(f'prefill-{rep+1}', corpus(520, 901+rep) +
                       '\nGive the Juniper ticket, then explain why cold and warm cache measurements differ in 200 words.')
             if long:
                 trial('long-retrieval', corpus(3500, 803) + '\nReturn only the Juniper verification ticket.', 48)
-            red = io.BytesIO()
-            Image.new('RGB', (256, 256), (235, 21, 15)).save(red, format='PNG')
-            img = 'data:image/png;base64,' + base64.b64encode(red.getvalue()).decode()
-            trial('vision', ({'type': 'image_url', 'image_url': {'url': img}},
-                             {'type': 'text', 'text': 'Name the color in one English word.'}), 24)
-            tool = {'type': 'function', 'function': {'name': 'check_build', 'description': 'Get status by build ID',
-                    'parameters': {'type': 'object', 'properties': {'id': {'type': 'string'}}, 'required': ['id']}}}
+            red_image(trial)
+            tool = BUILD_TOOL
             msgs = [{'role': 'user', 'content': 'Use check_build with ID Juniper and report the returned ticket.'}]
             out = trial('tool', msgs, tools=[tool])
             if out['calls']:
@@ -195,11 +315,37 @@ def main():
     parser.add_argument('candidate', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--long', action='store_true')
-    parser.add_argument('--recovery-only', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--recovery-only', action='store_true')
+    mode.add_argument('--compare-config', action='store_true',
+                      help='candidate is a second router JSON, not just an engine; run the paired workload')
+    parser.add_argument('--reverse', action='store_true', help='start with the second JSON in --compare-config')
     args = parser.parse_args()
+    if args.reverse and not args.compare_config:
+        parser.error('--reverse needs --compare-config')
     root = args.output.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     config = json.loads(args.config.read_text())
+    if args.compare_config:
+        other = json.loads(args.candidate.read_text())
+        if config['context'] != other['context'] or config['context'] != 219000:
+            parser.error('the comparison requires two 219K profiles')
+        arms = [('baseline', config), ('tuned', other)]
+        if args.reverse:
+            arms.reverse()
+        passed = True
+        for name in ('qwen4-titan', 'qwen4-atomic'):
+            pair = {}
+            for label, profile in arms:
+                ok, pair[label] = run(profile, name, label, root, long=args.long, acceptance=True)
+                passed &= ok
+            # If either arm stopped early, exclude its counterpart as well.
+            common = full_budget(pair['baseline']) & full_budget(pair['tuned'])
+            log(model=name, test='matched', **{label: fixed_summary(rows, common) for label, rows in pair.items()})
+            arms.reverse()
+        if not passed:
+            raise SystemExit('one or more quality probes failed; inspect the paired results')
+        return
     if not args.recovery_only:
         for name in ('qwen4-titan', 'qwen4-atomic'):
             for label, engine in [('baseline', None), ('candidate', args.candidate)]:
