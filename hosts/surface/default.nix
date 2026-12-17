@@ -2,6 +2,7 @@
   config,
   lib,
   inputs,
+  pkgs,
   ...
 }:
 let
@@ -80,11 +81,13 @@ in
   my.desktop.niri.touchOutput = "eDP-1";
   # Crossing from the 1x DP output back to the 2x OLED flashed on Gen 55.
   # Composite the cursor on this host; keep 120 Hz and direct scanout eligible.
+  # Niri keeps the last output lit. Only use global DPMS for a sole OLED.
   my.desktop.niri.extraConfig = ''
     debug {
         disable-cursor-plane
     }
-  '';
+  ''
+  + (import ./lid-display.nix { inherit pkgs; });
   # Stream the physical external display without creating a virtual output.
   my.sunshine = {
     enable = true;

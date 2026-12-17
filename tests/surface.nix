@@ -86,6 +86,8 @@ assert builtins.all (
 assert cfg.hardware.deviceTree.name == "qcom/x1e80100-microsoft-denali-oled.dtb";
 assert cfg.my.desktop.niri.outputs == cfg.surface.devices.denali.niriOutputs;
 assert lib.hasInfix "disable-cursor-plane" cfg.my.desktop.niri.extraConfig;
+assert lib.hasInfix "lid-close { spawn " cfg.my.desktop.niri.extraConfig;
+assert lib.hasInfix "lid-open { spawn " cfg.my.desktop.niri.extraConfig;
 assert cfg.my.desktop.battery.device == "BAT1";
 assert mainBar.battery.bat == "BAT1";
 assert lib.all (
@@ -232,9 +234,15 @@ pkgs.runCommand "surface-formal-desktop-boundaries"
     bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
     bash ${./surface-cryptroot-attach.sh} ${../NixOS/server/luks-attach-with-recovery.sh}
     python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
+    python3 -IB ${./surface-lid.py} ${../hosts/surface/lid-display.py}
     # Check the validated files actually loaded by both appearance modes.
     for kdl in ${appearance.light."niri.kdl"} ${appearance.dark."niri.kdl"}; do
       test "$(grep -Ec '^[[:space:]]*disable-cursor-plane[[:space:]]*$' "$kdl")" -eq 1
+      for edge in close open; do
+        test "$(grep -Ec "^[[:space:]]*lid-$edge " "$kdl")" -eq 1
+        grep -F "lid-$edge { spawn " "$kdl" | grep -F '"${../hosts/surface/lid-display.py}"' \
+          | grep -F "\"$edge\"; }" >/dev/null
+      done
       if grep -Eq '^[[:space:]]*(disable-direct-scanout|keep-laptop-panel-on-when-lid-is-closed)\b' "$kdl"; then
         exit 1
       fi
