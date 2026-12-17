@@ -78,6 +78,13 @@ in
   my.desktop.performance.thermalZonePattern = "cpu[0-9].*-thermal|cpuss[0-9].*-thermal";
   my.desktop.niri.outputs = config.surface.devices.denali.niriOutputs;
   my.desktop.niri.touchOutput = "eDP-1";
+  # Crossing from the 1x DP output back to the 2x OLED flashed on Gen 55.
+  # Composite the cursor on this host; keep 120 Hz and direct scanout eligible.
+  my.desktop.niri.extraConfig = ''
+    debug {
+        disable-cursor-plane
+    }
+  '';
   # Stream the physical external display without creating a virtual output.
   my.sunshine = {
     enable = true;

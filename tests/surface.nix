@@ -6,6 +6,7 @@ let
   holder = cfg.systemd.user.services.fullio-graph-holder;
   nativeTouch = cfg.surface.devices.denali.touchscreen.native.enable;
   mainBar = cfg.home-manager.users.keke.programs.waybar.settings.mainBar;
+  appearance = cfg.my.desktop.appearance.files;
   touchPopups = [
     "custom/control-center"
     "custom/network"
@@ -84,7 +85,7 @@ assert builtins.all (
 ) names;
 assert cfg.hardware.deviceTree.name == "qcom/x1e80100-microsoft-denali-oled.dtb";
 assert cfg.my.desktop.niri.outputs == cfg.surface.devices.denali.niriOutputs;
-assert cfg.my.desktop.niri.extraConfig == "";
+assert lib.hasInfix "disable-cursor-plane" cfg.my.desktop.niri.extraConfig;
 assert cfg.my.desktop.battery.device == "BAT1";
 assert mainBar.battery.bat == "BAT1";
 assert lib.all (
@@ -231,5 +232,12 @@ pkgs.runCommand "surface-formal-desktop-boundaries"
     bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
     bash ${./surface-cryptroot-attach.sh} ${../NixOS/server/luks-attach-with-recovery.sh}
     python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
+    # Check the validated files actually loaded by both appearance modes.
+    for kdl in ${appearance.light."niri.kdl"} ${appearance.dark."niri.kdl"}; do
+      test "$(grep -Ec '^[[:space:]]*disable-cursor-plane[[:space:]]*$' "$kdl")" -eq 1
+      if grep -Eq '^[[:space:]]*(disable-direct-scanout|keep-laptop-panel-on-when-lid-is-closed)\b' "$kdl"; then
+        exit 1
+      fi
+    done
     touch "$out"
   ''

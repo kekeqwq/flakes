@@ -4,6 +4,12 @@
 - **这是重装布局，不是原地 `nixos-rebuild switch` 转换。** 已安装系统没有 `surfacepool` 时，不要用这份配置 switch 或尝试启动新布局。先保留离盘备份和独立救援入口。
 - `7.4.0-rc4-Surface` 和匹配的 OpenZFS PR 构建用于当前验收。正式 7.4 和官方支持该内核的 OpenZFS 发布后，换 pin 并重跑启动与恢复验证，才作为长期日用基线。
 
+## 跨屏返回内屏时闪烁（2026-12-17）
+
+Gen 55（`48ac41c`）实测：Niri 26.04，内屏 2880×1920、120 Hz、2 倍缩放，右侧 DP-2 为 1920×1080、60 Hz、1 倍缩放，两屏均未启用 VRR。指针从 DP-2 移回内屏时机主仍看到闪烁。仅增加 `debug { disable-cursor-plane; }`，通过 Niri 重载当前深色配置，机主按相同方向复试反馈不再闪烁。两屏模式和布局未变。这是运行会话对照，不是睡醒时开盖红闪的修复，也不能区分合成器和驱动责任。
+
+[主机设置](default.nix)通过 `my.desktop.niri.extraConfig` 给两套主题加入同一选项，光标改由合成器绘制，内屏单独使用时也适用。保留正常合盖逻辑、触控映射及直接扫描输出选项。切换主题后验证指针往返、触控、全屏视频和 Sunshine；另看移动指针时的流畅度和清醒功耗。升级 Niri、Smithay 或 DPU 驱动后，如需复验，仅去掉该设置并相应更新[主机检查](../../tests/surface.nix)，保持两屏模式不变。
+
 ## `deep` 驻留试验（CXSD/AOSD）
 
 实测过的 ACWake + GMU 补丁栈并入正式 `7.4.0-rc4-Surface`，主机保留 ACWake 启动参数和 `power.fullioDeepWaitForWsaIdle`，不再选择带实验后缀的内核。GMU 正常绑定后 GCC/GPUCC 完成同步、闲置域自然关断，Linux 能在入睡前释放 CX；FullIO 再等 WSA/VA 自然挂起，同一次跟踪确认 CX 和四笔 LPASS 请求均释放。单独修 GMU 不会使 CXSD/AOSD 增长。正式命名的内核仍待原生构建和重启回归；昨夜数据来自相同补丁栈的实验内核。
