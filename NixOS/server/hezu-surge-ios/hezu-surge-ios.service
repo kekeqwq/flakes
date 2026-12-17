@@ -1,0 +1,15 @@
+[Unit]
+Description=Surge iOS alerts from @hezu2 to Bark
+ConditionPathExists=%h/.local/state/hezu-surge-ios/device
+
+[Service]
+ExecStart=%h/.local/share/hezu-surge-ios/bin/hezu-surge-ios watch
+NotifyAccess=main
+Restart=always
+RestartSec=15
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+
+[Install]
+WantedBy=default.target
