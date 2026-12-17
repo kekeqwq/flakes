@@ -10,6 +10,18 @@ Gen 55（`48ac41c`）实测：Niri 26.04，内屏 2880×1920、120 Hz、2 倍缩
 
 [主机设置](default.nix)通过 `my.desktop.niri.extraConfig` 给两套主题加入同一选项，光标改由合成器绘制，内屏单独使用时也适用。保留正常合盖逻辑、触控映射及直接扫描输出选项。切换主题后验证指针往返、触控、全屏视频和 Sunshine；另看移动指针时的流畅度和清醒功耗。升级 Niri、Smithay 或 DPU 驱动后，如需复验，仅去掉该设置并相应更新[主机检查](../../tests/surface.nix)，保持两屏模式不变。
 
+## 单屏合盖熄屏与锁屏开盖红闪
+
+Gen 55：单屏合盖约 31 秒，机主观察 OLED 仍亮，Niri 没有移除内屏。双屏合盖时 Niri 移除内屏，开盖重建：未锁屏不闪，已锁屏闪红。无需系统睡眠即可复现。这不是软件光标解决的跨屏闪烁。
+
+Niri 26.04 在没有外屏时保留最后一个输出；`power-off-monitors` 又是全局动作。[两条盖子绑定](lid-display.nix)调用[当前用户的一次性助手](lid-display.py)，仅当缓存输出只有活动 eDP-1、两路外接 DRM 状态均断开、logind 确认合盖，才请求 DPMS 熄屏，不删输出或锁屏表面。双屏保持原行为，不关 Sunshine 的 DP-2。开盖只恢复本会话请求过的关屏，标记在 `$XDG_RUNTIME_DIR`，不触发睡眠、解锁、改亮度或更改唤醒策略。
+
+两次检查之间若开盖或接入外屏，立即请求恢复。不是常驻监听：后续输入可重新点亮，关屏后才热插外屏可能需开盖或动触控板。若开盖未亮，先动触控板，必要时在该 Niri 会话使用 `niri msg action power-on-monitors`。验收时先保存工作，不按电源键，分别检查单屏锁屏合盖熄灭、开盖自动点亮且仍锁屏，以及双屏合盖时外屏可用。不要直接拔有挂载存储的坞。
+
+`nix build --no-link --max-jobs 1 --cores 2 .#checks.aarch64-linux.surface-boundaries` 验证两套主题和[模拟边沿](../../tests/surface-lid.py)，不打开真实显示连接。当前会话热载不是切换系统代，重新登录或切换主题前须区分已安装版本和仓库版本。
+
+12 月 17 日现场对照（Gen 55 深色会话热载 `c368c02` 的绑定）：单拔 HDMI 显示头后 DP-2 在约 3.27 秒后重新出现，合盖时 DP-2 仍输出。拔坞后锁屏合盖实测内屏 DPMS Off、四个 CRTC 均停用，Niri 仍保留 eDP-1。两轮单屏开合未见内屏移除或重建，随后 DPMS On，机主反馈未闪红。不是双屏红闪修复、持续熄屏保证或睡眠功耗测试。
+
 ## `deep` 驻留试验（CXSD/AOSD）
 
 实测过的 ACWake + GMU 补丁栈并入正式 `7.4.0-rc4-Surface`，主机保留 ACWake 启动参数和 `power.fullioDeepWaitForWsaIdle`，不再选择带实验后缀的内核。GMU 正常绑定后 GCC/GPUCC 完成同步、闲置域自然关断，Linux 能在入睡前释放 CX；FullIO 再等 WSA/VA 自然挂起，同一次跟踪确认 CX 和四笔 LPASS 请求均释放。单独修 GMU 不会使 CXSD/AOSD 增长。正式命名的内核仍待原生构建和重启回归；昨夜数据来自相同补丁栈的实验内核。
