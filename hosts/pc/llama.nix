@@ -5,19 +5,12 @@
   ...
 }:
 let
-  strata = import ./strata-package.nix {
-    inherit pkgs;
-    recoverRepeatedTokens = true;
-  };
-  candidate = import ./strata-package.nix {
-    inherit pkgs;
-    candidate = true;
-    recoverRepeatedTokens = true;
-  };
-  # The trunk/pack format is unchanged. Do not re-download or repack on an engine upgrade.
+  strata = import ./strata-package.nix { inherit pkgs; };
   python = lib.getExe strata.python;
   models = "/home/keke/.local/share/pc-llama/models";
-  packs = "/home/keke/.local/share/pc-strata/engine-${strata.engineVersion}";
+  # Existing packs reference this directory. Its name is not an engine version pin.
+  packs = "/home/keke/.local/share/pc-strata/engine-0.1.79";
+  profile = "${strata}/share/strata/data/qwen4_strp_ranks.bin";
   state = "/var/cache/pc-strata";
   context = 219000;
   workerPort = 9933;
@@ -31,12 +24,10 @@ let
     atomic = "Qwen4-35B-A3B-Uncensored-AD-IQ3_S";
   };
   worker =
-    engine: tuned: key: base:
+    key: base:
     let
       name = "qwen4-${key}";
       draft = "${packs}/${key}-mtp";
-      profile =
-        if tuned then "${engine}/share/strata/data/qwen4_strp_ranks.bin" else "${packs}/expert-profile.bin";
       folder = "${packs}/${key}";
       pack = "${folder}/pack";
       trunk = "${folder}/trunk.gguf";
@@ -54,20 +45,16 @@ let
         "${pack}/native_experts.txt"
         "${pack}/dense.bin"
         profile
-      ]
-      ++ lib.optionals tuned (
-        map (file: "${draft}/${file}") [
-          "dense.bin"
-          "dense.txt"
-          "experts.bin"
-          "experts.txt"
-          "draft_vocab.bin"
-        ]
-      );
+        "${draft}/dense.bin"
+        "${draft}/dense.txt"
+        "${draft}/experts.bin"
+        "${draft}/experts.txt"
+        "${draft}/draft_vocab.bin"
+      ];
       file = pkgs.writeText "pc-strata-${key}.json" (
         builtins.toJSON (
           {
-            exe = "${engine}/bin/strata";
+            exe = "${strata}/bin/strata";
             cwd = state;
             log = "${state}/${key}-engine.log";
             tokenizer = "${pack}/tokenizer";
@@ -89,7 +76,7 @@ let
               "--expert-cache"
               "auto"
               "--prefill"
-              (if tuned then "16384" else "4096")
+              "16384"
               "--max-context"
               (toString context)
               "--kv"
@@ -97,14 +84,12 @@ let
               "--vram-reserve-mib"
               "768"
               "--spec"
-              (if tuned then "3" else "2")
+              "3"
               "--suffix-draft"
               "0"
               "--conversation-cache-mib"
-              (if tuned then "6144" else "0")
+              "6144"
               "--vision"
-            ]
-            ++ lib.optionals tuned [
               "--mtp"
               draft
               "--spec-min-p"
@@ -124,14 +109,12 @@ let
               "0"
             ];
             vision = {
-              exe = "${engine}/bin/strata-vision";
+              exe = "${strata}/bin/strata-vision";
               mmproj = projector;
               model = trunk;
               gpu = false;
               max_tokens = 1024;
             };
-          }
-          // lib.optionalAttrs tuned {
             # On gfx1101 the mixed short-prefill path changed tool selection
             # on TITAN and repeated some successful Pi reads on Atomic.
             env.STRATA_PREFILL_CPU_SHARE = "0";
@@ -143,23 +126,14 @@ let
         )
       );
     };
-  mkRouter =
-    engine: tuned:
-    pkgs.writeText "pc-strata-router.json" (
-      builtins.toJSON {
-        inherit port context;
-        inherit python;
-        worker_port = workerPort;
-        server = "${engine}/share/strata/serve/server.py";
-        models = lib.mapAttrs' (
-          key: base: lib.nameValuePair "qwen4-${key}" (worker engine tuned key base)
-        ) names;
-      }
-    );
-  baseline = mkRouter strata false;
-  tunedProfile = mkRouter candidate true;
-  # Roll back to `baseline` without touching any of the prepared packs.
-  routerConfig = tunedProfile;
+  routerConfig = pkgs.writeText "pc-strata-router.json" (
+    builtins.toJSON {
+      inherit port context python;
+      worker_port = workerPort;
+      server = "${strata}/share/strata/serve/server.py";
+      models = lib.mapAttrs' (key: base: lib.nameValuePair "qwen4-${key}" (worker key base)) names;
+    }
+  );
   prepare = pkgs.writeShellApplication {
     name = "pc-strata-prepare";
     runtimeInputs = [
@@ -196,10 +170,6 @@ let
       fi
       ${python} "$tools/qwen4_split_gguf.py" --gguf "$shard" --out "$tmp/trunk.gguf"
       ${python} "$tools/iq_pack.py" --gguf "$tmp/trunk.gguf" --out "$tmp/pack" --compat-bf16
-      if [[ ! -f "$root/expert-profile.bin" ]]; then
-        ${python} "$tools/make_profile.py" --no-base --n-layer 40 --n-expert 256 --out "$tmp/expert-profile.bin"
-        mv "$tmp/expert-profile.bin" "$root/expert-profile.bin"
-      fi
       mv "$tmp" "$root/$key"
     '';
   };
@@ -216,10 +186,8 @@ let
   };
 in
 {
-  # Build independent profiles for offline A/B, without activating either system.
   system.build = {
-    pcStrataBaseline = baseline;
-    pcStrataTuned = tunedProfile;
+    pcStrataRouter = routerConfig;
     pcStrataPrepare = prepare;
   };
   environment.systemPackages = [

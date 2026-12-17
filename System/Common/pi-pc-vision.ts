@@ -226,8 +226,11 @@ export default function (pi: ExtensionAPI) {
         // A failed side call must not poison retries of the same image.
         return failure;
       }
-      if (cache.size >= 64) cache.delete(cache.keys().next().value!);
-      if (!ctx.signal?.aborted) cache.set(key, description);
+      if (!ctx.signal?.aborted) {
+        if (cache.size >= 64) cache.delete(cache.keys().next().value!);
+        cache.set(key, description);
+        if (ctx.hasUI) ctx.ui.notify(`PC vision · ${model.id} 已读图`, "info");
+      }
       return description;
     };
     const keyFor = (source: string, i: number, image?: Image) => {
@@ -283,6 +286,11 @@ export default function (pi: ExtensionAPI) {
             try {
               result = await analyze(await clipboardImage(path), key, batch);
             } catch {
+              if (ctx.hasUI && !ctx.signal?.aborted)
+                ctx.ui.notify(
+                  "PC vision · 无法读取剪贴板图片，请重新附图。",
+                  "warning",
+                );
               result = failure;
             }
           }

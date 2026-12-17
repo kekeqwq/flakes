@@ -124,6 +124,49 @@ test("short call has one image and one question, no tools or redirects", async (
   );
 });
 
+test("visible read confirmation only after a fresh successful inspection", async () => {
+  let handler;
+  install({ on: (_, fn) => (handler = fn) });
+  const notices = [];
+  const ctx = {
+    model: { id: "future-model", baseUrl, input: ["text", "image"] },
+    hasUI: true,
+    ui: { notify: (...args) => notices.push(args) },
+  };
+  const project = (content, timestamp = 1) =>
+    handler({ messages: [{ role: "user", timestamp, content }] }, ctx);
+  const previousFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    if (++calls === 1) return new Response("busy", { status: 429 });
+    return Response.json({
+      choices: [{ message: { content: "private text" } }],
+    });
+  };
+  try {
+    const attachment = [img("AAAA")];
+    await project(attachment);
+    await project(attachment);
+    await project(attachment);
+    await project("/var/folders/ab/cd/T/rex-clipboard-01234.png", 2);
+    ctx.signal = AbortSignal.abort();
+    await project(attachment, 3);
+    assert.equal(calls, 2);
+    assert.deepEqual(
+      notices.map(([, level]) => level),
+      ["warning", "info", "warning"],
+    );
+    assert.match(notices[1][0], /future-model 已读图/);
+    assert.match(notices[2][0], /重新附图/);
+    assert.doesNotMatch(
+      JSON.stringify(notices),
+      /private text|clipboard-|AAAA/,
+    );
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test("older read results don't use the latest tool batch's quota", async () => {
   let handler;
   install({
