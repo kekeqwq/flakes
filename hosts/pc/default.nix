@@ -1,4 +1,4 @@
-{ ... }:
+{ pkgs, ... }:
 {
   imports = [
     ../../NixOS/desktop/baseline.nix
@@ -6,6 +6,9 @@
     ./llama.nix
     ./qwen-image.nix
   ];
+
+  # An offline installer definition only. No VM, disk or network is created at activation.
+  system.build.pcWindowsInstall = import ./windows-install.nix { inherit pkgs; };
 
   networking.hostName = "pc";
   networking.networkmanager.enable = true;
