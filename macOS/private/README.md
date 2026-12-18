@@ -51,8 +51,9 @@ is intended; it can reload applications and run Homebrew cleanup.
 
 Keep the Surge exclusions and the OpenWrt `192.168.2.0/24` subnet route.
 The Mac uses Tailscale's IPv6 MagicDNS listener for `tail5e192.ts.net` only.
-The existing route-check LaunchDaemon fills in Surface's missing IPv4 host
-route and the approved OpenWrt subnet route (only with `accept-routes` on).
+The route-check LaunchDaemon fills in missing IPv4 host routes for `pc`,
+`surface`, `rex-iphone`, `rex-ipad` and `rex-vpc` (Windows Rex over HTTPS),
+plus the approved OpenWrt subnet route (only with `accept-routes` on).
 It verifies interface ownership using the Mac's Tailscale IPv6 address, skips
 existing routes, and leaves the subnet on the local network when at home.
 It does not toggle `accept-routes` or replace Surge's routes.

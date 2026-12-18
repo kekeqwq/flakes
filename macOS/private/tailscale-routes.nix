@@ -94,8 +94,8 @@ let
     }
 
     rc=0
-    # Include offline peers: prepare replies before their first SSH connection.
-    for peer in pc surface rex-iphone rex-ipad; do
+    # Include offline peers: prepare routes for both SSH and native Rex HTTPS.
+    for peer in pc surface rex-iphone rex-ipad rex-vpc; do
       desired=
       if [[ -n "$tunnel" ]]; then desired=$(peer_ipv4 "$peer") || { rc=1; continue; }; fi
       reconcile "$peer" -host "$desired" || rc=1

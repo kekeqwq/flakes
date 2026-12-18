@@ -2,7 +2,7 @@
 
 目标：在 Mac 的 Rex 会话里用 `live-drop-gpu` / `live-get-gpu` 交接 RX 7800 XT，`gpu-status` 只读查询。宿主不重启，Windows 冷启动、正常关机；不是两个系统同时用卡。默认启动始终是 Linux 桌面。先验证热切换，不同时开发重启方案；若不可行，先撤销热切换专用改动再另议。
 
-**09 暂停：旧 `pc-win` 已于 2026-12-18 按用户要求正常关机并删除，无保留备份。** 旧镜像缺组件，未通过验收。06b–06f、09a、09c 只记录上一台来宾的历史，不是当前可用状态。新安装介质已完成离线校验；未获新授权不重建系统盘或来宾。
+**09 进行中：2026-12-18 已用完整介质全新安装 `pc-win`，OOBE 已交给用户。** 同名旧实例因缺组件未通过验收，已正常关机并删除，无保留备份。06b–06f、09a、09c–09d 仅为旧实例历史。当前以 09e–09g 为准，勿重建或覆盖新盘、TPM 和 UEFI 状态。
 
 ## 1. 现在：不重启、不停业务
 
@@ -30,7 +30,10 @@
 - [x] 09c. 关机备份复读、旧域和状态不存在、私有 XML 与模板加既有身份匹配。首次定义 `pc-win` 后先暂停启动，验证 KVM、独立挂载命名空间、实际盘和 UEFI 文件描述符、非 root 的 QEMU / swtpm 及回环 VNC，再恢复运行。12 个 KVM vCPU 线程、32 GiB、`vnet0` 在 `br0` 转发，ZVOL 有新写入。20:42 开通 Mac 本机 SSH 网页控制台，20:43 确认有一个客户端。没有访问客机画面或账号。
 - 09c 后的临时登录：2026-12-17 经用户确认，原限时网页已关闭，替换为仅限 Mac 回环的 SSH 控制台，无固定时限；隧道、来宾或原 VNC 监听结束时失效。Linux 正常解锁且 `pcscd` 空闲释放后才热插入指定单个 USB 设备，核实 QEMU 已接管 FIDO 接口，持久 XML 无 `hostdev`，控制器仍归 Linux。不是 15 的控制器直通许可。不要复用旧总线号或对同型号设备自动转交。
 - [x] 09d. 2026-12-18 00:35–00:37 CST，核实原来宾身份、无 `hostdev`、FIDO 接口已回到 `usbhid`。ACPI 正常关机后核实 libvirt 关机原因、QEMU / swtpm 退出、ZVOL 无持有者、只读独占及 GPT 匹配。按用户要求删除旧来宾及所有已知恢复材料，见下。`br0` 仅余物理口，监控和网络正常。未重启 Linux，未直通 GPU 或 USB 控制器。
-- [ ] 09. 用完整介质另行部署并由用户验收 Windows 组件、桌面及上网，核对 BitLocker 状态及恢复路径。仅制作 ISO 或启动制作环境不代表生产来宾已验收。
+- [x] 09e. 2026-12-18 09:48 CST，重验 02 的 ISO、两份 WIM 和驱动盘哈希。断网 WinPE 在新 GPT 稀疏盘上应用工作站版索引 2（`/CheckIntegrity /Verify /EA`），注入 VirtIO、建立 UEFI 引导并暂存 WinRE。关机后核对注册表、BCD、EFI 签名和三套驱动；内核、OOBE、Edge、WebView2、WinRE 文件哈希与 WIM 一致，确认 Store、终端、记事本等应用目录存在。
+- [x] 09f. 新建 `pcpool/vm/windows`（2560 GiB、16 KiB 块、zstd、`volmode=dev`、`sync=standard`、无预留）。复读全部 131 个数据区段（17,297,702,912 字节）与源摘要一致，空洞抽检为零。10:07 用全新 UUID、MAC、TPM 2.0 与微软密钥模板初始化的 NVRAM 启动。暂停状态下核实 KVM、实际盘、独立挂载命名空间、非特权 QEMU / swtpm、`br0` 和私有控制台后放行。无物理设备直通，未卸载 Atomic。
+- [x] 09g. 10:08 首次启动检测到 CloudExperienceHost 和地区或键盘阶段标记，停止只读安装检查后交接网页。验证了 Mac 回环、网页资源、跨站拒绝、WebSocket 和实际 RFB 协议头，未请求画面或输入。已移除本次 WinPE、临时 RAW 和展开文件，保留 02 的 ISO。
+- [ ] 09. 用户完成 OOBE 后，验收 Windows 桌面、上网、实际启动 Edge / WebView2、浏览器关联、Store、终端、记事本、安全中心与激活状态，核对 BitLocker 状态及恢复路径。离线文件校验和进入 OOBE 不代表验收完成。
 - [ ] 10. 安装或确认 Guest Agent，在 OpenWrt 验证 Linux 与 Windows 两个独立 DHCP 客户端；核对设备、WinRE、TRIM、远程关机和冷启动。关机后一起备份磁盘、NVRAM、TPM。
 
 ## 3. 现场：先 GPU，后 USB
@@ -75,9 +78,9 @@
 - 已注销 `qemu:///system` 的 `pc-win`，移除专用 NVRAM、TPM、`pcpool/vm/windows@pre-kvm-20261217`、`pcpool/vm/windows` 和 `/var/lib/pc-win-backups/pre-kvm-20261217/` 的导出与私有状态。删除前卷和快照共占 30,199,451,648 字节，并非逻辑容量 2560 GiB。空的 `pcpool/vm` 父数据集保留。
 - 已删除 `~/.local/state/pc-win/` 及 `~/.local/state/pc-live-gpu/win-deploy/` 中的旧启动文件、初装 RAW、预览 QCOW2 和临时状态。旧控制台已失效。之后另按用户要求删除四个旧 UUP 下载目录（`~/2972x`、`~/29728`、`~/26300`、`~/26340`）及其中的 ISO；保留公开模板、驱动介质与模型备用分片。
 
-### 此后若重新部署
+### 当前实例与模板约束
 
-- 以下为宿主能力和模板约束，不表示来宾已存在。若另行部署，需重新确认介质、磁盘目标及身份。新来宾如启用 BitLocker，由用户私下保存恢复材料，不向聊天发送密钥。
+- 若另行部署，需重新确认介质、磁盘目标及身份。来宾如启用 BitLocker，由用户私下保存恢复材料，不向聊天发送密钥。
 - NixOS 仅在 PC 启用系统 libvirt。锁定的 libvirt 12.8 要求同时编入 libacl 与 libselinux 才能隔离 `/dev`；Meson 的存储驱动还需 `secdriver_selinux` 才链接后者。只增加此包的编译选项，不改变宿主 LSM。构建自测 137 通过、2 跳过、0 失败。`qemu-libvirtd`、`pc-swtpm` 分开运行；不授予 `keke` 管理组或磁盘组权限，不开放用户态桥接助手。宿主不自动恢复上次来宾，关机等待来宾正常退出。不要在来宾活动时回滚、切换系统或重启。
 
 PC 的 `system.extraDependencies` 保留当前模板及其引用的公开固件、驱动盘。需要单独检查时可在 PC 仓库根目录构建（只生成通用模板，不能拿它直接定义域）：
@@ -89,7 +92,9 @@ nix build .#nixosConfigurations.pc.config.system.build.pcWindowsInstall \
 
 1. 使用系统的 `/run/libvirt/nix-emulators/qemu-system-x86_64`，管理时显式指定 `sudo virsh -c qemu:///system`。不开放远程 libvirt。`br0` 的物理口是 `enp9s0`，不桥接 Tailscale。
 2. 唯一系统盘为 `/dev/zvol/pcpool/vm/windows`（VirtIO SCSI raw、`cache=none`、`discard=unmap`），不直通物理盘。Windows ISO、磁盘、NVRAM、TPM 状态与恢复材料不进仓库或 Nix store。不要向虚拟机共享 home。
-3. `pc-win`（Q35、6 核 12 线程、32 GiB）不设置自启动。控制台使用实际分配的回环 VNC，经私有 Unix socket 和 SSH 仅转发到 Mac 回环。关闭网页或隧道不等于关机。持久配置不含 GPU 或物理 USB 设备。只挂载只读 VirtIO 驱动盘供安装 `guest-agent/qemu-ga-x86_64.msi`，用完移除。
+3. `pc-win`（Q35、6 核 12 线程）不设置自启动。现场实例与 32 GiB 模板不同：为与已加载模型共存使用 16 GiB，启用 Hyper-V 时钟、中断与计时器优化。持久配置不含 GPU 或物理 USB 设备。只挂载只读 VirtIO 驱动盘供安装 `guest-agent/qemu-ga-x86_64.msi`，用完移除。
+   - 实例的 VNC 仅监听 `/run/pc-win-console/vnc.sock`，不监听 TCP。宿主重启后须先恢复 root 管理的运行目录及最小 ACL，允许 `qemu-libvirtd` 建立套接字、`keke` 穿越目录并连接套接字；不要给用户目录写权限。
+   - 本次 `pc-win-web-29728.service` 是用户级临时服务，校验 QEMU 进程、启动时间及套接字身份。Rex 转发私有网页套接字到 Mac 回环，没有固定时限；浏览器可重连。关闭转发不等于关机。来宾进程或监听更换后要重新核验并开通，不能把旧网页自动接给其他实例。
 4. 后续修改既有域，保留 UUID、MAC、系统盘和私有状态，不反复重套初装模板。切换硬件前确认 BitLocker 状态与恢复路径。Windows 可用独立 Tailscale 身份，Sunshine 在真卡阶段配置。
 
 ### 共用池空间

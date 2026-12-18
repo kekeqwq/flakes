@@ -9,8 +9,8 @@
 - [[file:System/Common/tailscale.nix][共享 Tailscale 模块]]管理 macOS / Linux 的 daemon；Linux 开放 Tailscale UDP，
   [[file:hosts/surface/default.nix][Surface]] 因当前内核没有 TUN 使用 userspace networking。Nix 不代替设备登录或管理 tailnet。
 - [[file:macOS/private/tailscale-routes.nix][macOS 路由模块]]只为 =tail5e192.ts.net= 配置 IPv6 MagicDNS 专用 resolver，
-  按同一 tailnet 的节点名查找 Surface、=rex-iphone=、=rex-ipad= 的当前 IPv4，在 Surge 抢走覆盖路由时按需补
-  回程 =/32=。即使移动节点暂时离线，也会为仍在设备列表中的节点准备回程；不写死节点 IP，不替换已有精确路由，
+  按同一 tailnet 的节点名查找 =pc=、=surface=、=rex-iphone=、=rex-ipad=、=rex-vpc= 的当前 IPv4，
+  在 Surge 抢走覆盖路由时按需补主机路由 =/32=。即使移动节点暂时离线，也会为仍在设备列表中的节点准备回程；不写死节点 IP，不替换已有精确路由，
   不接管整个 =100.64.0.0/10=。已批准的家庭子网路由仍单独处理，在家保留 LAN 直达；不改 Surge 全局 DNS，
   不开关 =accept-routes=。
 - [[file:NixOS/server/rex.nix][Linux Rex 模块]]管理用户服务。Rex 用普通 SSH，不用 Tailscale SSH，
@@ -59,6 +59,8 @@
 }
 #+end_src
 
+- Windows 来宾的 Rex 用内置 Tailscale，Mac 添加远程主机时填 =https://rex-vpc.tail5e192.ts.net=，不用 SSH。
+  这是独立的 Rex 服务节点，不是 Windows 全系统 VPN。保持仅节点所有者访问；不要开放匿名 TCP 监听。
 - Rex 目标用 =ssh://keke@surface.tail5e192.ts.net= 或 =ssh://keke@mba.tail5e192.ts.net=。
   SSH 私钥、本地 =~/.ssh/config=、固定的主机密钥记录（=known_hosts=）和 Rex UI 保存的连接需单独维护；
   新端点先通过可信途径校验主机指纹，不关闭 SSH 主机密钥检查。目标机器必须在线。
