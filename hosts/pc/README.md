@@ -18,7 +18,9 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 - `vpc get`：先让来宾停止 Sunshine、停用 AMD，再正常关机。检查真实 PCI 配置空间，分段解绑 VFIO、回绑原生驱动；恢复 Linux 的空载模型服务和省电设置。公共 CLI 无 `--force`；不回退到不安全的裸关机，也不强制断电。
 - `vpc status [--json]` 只读。短期 tailnet noVNC `:8443` 在 Windows 运行时可用，关机后撤销；模型路由 `:443` 独立保留。Windows Sunshine 与 Moonlight 使用来宾自己的尾网地址。
 
-[Windows 一次性安装与锁屏验收](./WINDOWS-GPU-SHUTDOWN.md) 属于私有来宾部署，不会被 NixOS 重启时重新安装。默认不启动来宾，Linux 原生持有 GPU。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
+**使用 `vpc drop` / `vpc get` 前，必须先在 Windows 来宾内安装 `KekeVPC` 守护任务。** PC 上 `git pull`、`nixos-rebuild switch` 不会替你安装 Windows 组件。新装或重装 Windows 时，按[一次性安装说明](./WINDOWS-GPU-SHUTDOWN.md)确认 VirtIO 串口驱动和官方 `SunshineService`（LocalSystem、Manual、Stopped），再以管理员身份运行 [`windows-vpc-install.ps1`](./windows-vpc-install.ps1)。安装器使用同目录中的 [`windows-vpc-agent.ps1`](./windows-vpc-agent.ps1) 和 [`windows-gpu-prepare.ps1`](./windows-gpu-prepare.ps1)，注册随 Windows 开机运行的 SYSTEM 任务。没有守护任务或收不到它的确认时，**不要使用直通流程**；仅需虚拟 VGA 的 `vpc start` / `vpc stop` 不依赖该任务。
+
+默认不启动来宾，Linux 原生持有 GPU。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
 
 ### 历史故障与备用诊断
 
