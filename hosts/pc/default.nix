@@ -122,10 +122,11 @@ in
     enable = true;
     capture = "HDMI-A-2";
     proxy = false;
-    # Auto-probing the portal can block startup behind the locked session.
+    # Niri's direct Wayland screencopy keeps the SAMZHE output without a
+    # portal chooser. KMS capture could stream only the cursor after get.
     settings = {
       sunshine_name = "pc";
-      capture = "kms";
+      capture = "wlr";
     };
   };
 

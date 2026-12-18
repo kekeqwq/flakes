@@ -20,7 +20,9 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 
 **使用 `vpc drop` / `vpc get` 前，必须先在 Windows 来宾内安装 `KekeVPC` 守护任务。** PC 上 `git pull`、`nixos-rebuild switch` 不会替你安装 Windows 组件。新装或重装 Windows 时，按[一次性安装说明](./WINDOWS-GPU-SHUTDOWN.md)确认 VirtIO 串口驱动和官方 `SunshineService`（LocalSystem、Manual、Stopped），再以管理员身份运行 [`windows-vpc-install.ps1`](./windows-vpc-install.ps1)。安装器使用同目录中的 [`windows-vpc-agent.ps1`](./windows-vpc-agent.ps1) 和 [`windows-gpu-prepare.ps1`](./windows-gpu-prepare.ps1)，注册随 Windows 开机运行的 SYSTEM 任务。没有守护任务或收不到它的确认时，**不要使用直通流程**；仅需虚拟 VGA 的 `vpc start` / `vpc stop` 不依赖该任务。
 
-默认不启动来宾，Linux 原生持有 GPU。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
+默认不启动来宾，Linux 原生持有 GPU。Linux Sunshine 使用 Niri 的 Wayland screencopy 抓 SAMZHE `HDMI-A-2`，不把 GC553PRO 当远程画面，也不依赖 `get` 之后强制重启 Sunshine。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
+
+`pc-win` 的 1 TB SATA 数据盘在私有持久 libvirt 定义中以 `/dev/disk/by-id/ata-…` 整盘挂载为 `sdc`，不随 GPU 交接添加或删除。宿主仍枚举它，但不要在宿主挂载、导入或清理签名；虚拟机定义备份保留在 PC 私有目录，不纳管盘内容或私有身份。板载 SATA 与网卡、NVMe 等共享 IOMMU 组，不直通整个控制器。
 
 ### 历史故障与备用诊断
 
