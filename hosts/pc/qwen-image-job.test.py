@@ -13,7 +13,7 @@ spec.loader.exec_module(worker)
 
 
 class SwitchTests(unittest.TestCase):
-    def run_job(self, state, busy=False, broken=False, disconnected=False):
+    def run_job(self, state, busy=False, broken=False, disconnected=False, blocked=False):
         self.actions = []
         self.after = state
         self.output = io.BytesIO()
@@ -33,6 +33,9 @@ class SwitchTests(unittest.TestCase):
             Path(args[args.index("-o") + 1]).write_bytes(worker.PNG + b"fixture")
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
+            gate = home / "gpu-blocked"
+            if blocked:
+                gate.touch()
             models = home / ".local/share/pc-qwen-image/models"
             models.mkdir(parents=True)
             for f in ("diffusion.gguf", "text-encoder.gguf", "edit-vision.gguf", "vae.safetensors"):
@@ -40,7 +43,13 @@ class SwitchTests(unittest.TestCase):
             with patch.object(worker.Path, "home", return_value=home), patch.object(worker, "router", router), \
                  patch.object(worker, "generate", generate), patch.object(worker.select, "select", return_value=([stdin] if disconnected else [], [], [])), \
                  patch.object(worker.sys, "stdin", stdin), patch.object(worker.sys, "stdout", types.SimpleNamespace(buffer=self.output)):
-                worker.job("mock-sd")
+                worker.job("mock-sd", gate)
+
+    def test_gpu_handoff_does_not_evict_or_spawn(self):
+        with self.assertRaisesRegex(RuntimeError, "GPU handoff"):
+            self.run_job("loaded", blocked=True)
+        self.assertEqual(self.actions, [])
+        self.assertFalse(self.output.getvalue())
 
     def test_switch_and_restore(self):
         self.run_job("loaded")

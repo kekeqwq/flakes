@@ -130,6 +130,7 @@ let
     builtins.toJSON {
       inherit port context python;
       worker_port = workerPort;
+      gpu_handoff_gate = import ./gpu-handoff-gate.nix;
       server = "${strata}/share/strata/serve/server.py";
       models = lib.mapAttrs' (key: base: lib.nameValuePair "qwen4-${key}" (worker key base)) names;
     }

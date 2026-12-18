@@ -71,7 +71,7 @@ def generate(command, log):
             raise RuntimeError(f"Vulkan image worker exited with status {child.returncode}")
 
 
-def job(sd):
+def job(sd, gate=None):
     raw = sys.stdin.buffer.readline(16 * 1024 * 1024 + 1)
     if not raw.endswith(b"\n") or len(raw) > 16 * 1024 * 1024:
         raise ValueError("invalid image request size")
@@ -93,6 +93,15 @@ def job(sd):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("PC is already generating another image") from None
+        # The switcher sets the gate and then takes this same flock before
+        # touching the GPU. Keeping the check inside the flock closes races.
+        if gate is not None:
+            try:
+                Path(gate).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise RuntimeError("PC GPU handoff in progress")
         output = Path(temp) / "output.png"
         args = [sd, "--diffusion-model", str(files[0]), "--llm", str(files[1]), "--vae", str(files[3]),
                 "--offload-to-cpu", "--width", str(width), "--height", str(height), "--steps", "35",
@@ -143,7 +152,7 @@ if __name__ == "__main__":
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
-        job(sys.argv[1])
+        job(sys.argv[1], sys.argv[2])
     except Exception as error:
         print(f"PC image job: {error}", file=sys.stderr)
         sys.exit(1)

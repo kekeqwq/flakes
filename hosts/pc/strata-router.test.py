@@ -41,6 +41,7 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(('127.0.0.1',a.port),H).serve_forever()
 ''')
     config = root / 'router.json'
+    gate = root / 'gpu-blocked'
     route = port()
     upstream = port()
     while route == upstream:
@@ -48,7 +49,8 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
     models = {name: {'file': str(root / (name + '.json')), 'template': str(worker), 'required': [str(worker)]}
               for name in ('qwen4-titan', 'qwen4-atomic')}
     config.write_text(json.dumps(dict(port=route, worker_port=upstream, server=str(worker),
-                                     python=sys.executable, context=219000, models=models)))
+                                     python=sys.executable, context=219000, models=models,
+                                     gpu_handoff_gate=str(gate))))
 
     def req(path, model=None, expected=200, raw=False):
         data = None if model is None else json.dumps({'model': model}).encode()
@@ -92,10 +94,17 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
             with req('/v1/chat/completions', titan, raw=True) as resp:
                 assert resp.readline() == b'data: {"token":"hi"}\n'
                 assert req('/slots')[0]['is_processing'] is True
+                gate.touch()
+                assert req('/health')['gpu_handoff_blocked'] is True
+                req('/v1/chat/completions', titan, expected=503)
+                req('/models/load', titan, expected=503)
                 req('/models/unload', titan, expected=409)
                 assert b'[DONE]' in resp.read()
             req('/models/unload', titan)
             wait_status(titan, 'unloaded')
+            req('/models/load', atomic, expected=503)
+            gate.unlink()
+            assert req('/health')['gpu_handoff_blocked'] is False
             req('/models/load', atomic)
             wait_status(atomic, 'loaded')
             assert req('/models/unload', atomic)['success']

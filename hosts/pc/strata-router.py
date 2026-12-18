@@ -77,9 +77,26 @@ class Router:
             raise Rejected(404, 'unknown model')
         return self.config['models'][name]
 
+    def handoff_blocked(self):
+        path = self.config.get('gpu_handoff_gate')
+        if path is None:
+            return False
+        try:
+            Path(path).lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            pass  # An unreadable gate is not permission to start work.
+        return True
+
+    def require_gpu_admission(self):
+        if self.handoff_blocked():
+            raise Rejected(503, 'PC GPU handoff in progress')
+
     def load(self, name):
         spec = self.model_config(name)
         with self.lock:
+            self.require_gpu_admission()
             self.reap()
             if self.model == name:
                 return
@@ -152,6 +169,7 @@ class Router:
     def inference(self, name):
         self.model_config(name)
         with self.lock:
+            self.require_gpu_admission()
             self.reap()
             if self.model != name or self.status != 'loaded':
                 raise Rejected(503, 'load this model in /llama first')
@@ -193,7 +211,9 @@ class Handler(BaseHTTPRequestHandler):
             if uri.path in ('/models', '/v1/models'):
                 self.json(200, r.catalog())
             elif uri.path == '/health':
-                self.json(200, {'status': 'ok', 'engine': 'strata-hip'})
+                with r.lock:
+                    self.json(200, {'status': 'ok', 'engine': 'strata-hip',
+                                    'gpu_handoff_blocked': r.handoff_blocked()})
             elif uri.path == '/props':
                 props = {'models_autoload': False,
                          'default_generation_settings': {'n_ctx': r.config['context']}, 'total_slots': 1}

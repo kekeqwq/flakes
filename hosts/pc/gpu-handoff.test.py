@@ -1,0 +1,723 @@
+import json
+import runpy
+import subprocess
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+api = runpy.run_path(
+    sys.argv.pop()
+    if len(sys.argv) > 1
+    else str(Path(__file__).with_name("gpu-handoff.py"))
+)
+Refused = api["Refused"]
+XML = """<domain type="kvm"><name>pc-win</name><uuid>fixture</uuid>
+<os><type machine="pc-q35-11.1">hvm</type></os><devices>
+<disk device="disk"><source dev="/dev/zvol/pcpool/vm/windows"/></disk>
+<tpm><backend version="2.0"/></tpm><interface><source bridge="br0"/></interface>
+<graphics type="vnc" socket="/run/pc-win-console/vnc.sock"/><video><model type="vga"/></video>
+<controller type="pci" index="1"><address type="pci" bus="0x0" slot="0x2" function="0" multifunction="on"/></controller>
+</devices></domain>"""
+
+
+class HandoffTests(unittest.TestCase):
+    def test_candidate_changes_only_runtime_placement(self):
+        doc = ET.fromstring(api["candidate"](XML))
+        self.assertEqual(doc.findtext("uuid"), "fixture")
+        self.assertEqual(doc.find("devices/video/model").get("type"), "vga")
+        devices = doc.findall("devices/hostdev")
+        self.assertEqual(len(devices), 2)
+        for i, dev in enumerate(devices):
+            self.assertEqual(dev.get("managed"), "yes")
+            self.assertEqual(dev.find("source/address").get("bus"), "0x0c")
+            self.assertEqual(dev.find("source/address").get("function"), hex(i))
+            self.assertEqual(dev.find("address").get("bus"), "0x07")
+        self.assertEqual(devices[0].find("address").get("multifunction"), "on")
+        self.assertEqual(len(ET.fromstring(XML).findall("devices/hostdev")), 0)
+
+    def test_split_xml_only_changes_runtime_hostdev_management(self):
+        build = api["candidate"]
+        split = ET.fromstring(build(XML, split=True))
+        hosts = split.findall("devices/hostdev")
+        self.assertEqual([h.get("managed") for h in hosts], ["no", "no"])
+        for h in hosts:
+            h.set("managed", "yes")
+        self.assertEqual(ET.tostring(split), build(XML))
+        self.assertEqual(ET.fromstring(XML).findall("devices/hostdev"), [])
+
+    def test_windows_control_adds_only_a_private_serial_channel(self):
+        build = api["candidate"]
+        doc = ET.fromstring(build(XML, split=True, windows_control=True))
+        channels = doc.findall("devices/channel")
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(
+            channels[0].find("target").attrib,
+            {"type": "virtio", "name": api["CONTROL_NAME"]},
+        )
+        self.assertEqual(
+            channels[0].find("source").get("path"), str(api["CONTROL_SOCKET"])
+        )
+        doc.find("devices").remove(channels[0])
+        self.assertEqual(ET.tostring(doc), build(XML, split=True))
+        with self.assertRaises(Refused):
+            build(XML, windows_control=True)
+
+    def test_windows_vendor_trial_changes_only_temporary_hyperv_vendor(self):
+        base = XML.replace(
+            "<devices>",
+            '<features><hyperv mode="custom"><relaxed state="on"/></hyperv></features><devices>',
+        )
+        build = api["candidate"]
+        doc = ET.fromstring(
+            build(base, split=True, windows_control=True, hyperv_vendor_trial=True)
+        )
+        hv = doc.find("features/hyperv")
+        self.assertEqual(
+            hv.find("vendor_id").attrib, {"state": "on", "value": "AuthenticAMD"}
+        )
+        hv.remove(hv.find("vendor_id"))
+        self.assertEqual(
+            ET.tostring(doc), build(base, split=True, windows_control=True)
+        )
+        with self.assertRaises(Refused):
+            build(base, split=True, hyperv_vendor_trial=True)
+
+    def test_windows_control_requires_matching_positive_ack(self):
+        go = api["control_reply"]
+        ident = "a" * 32
+
+        class Peer:
+            def __init__(self, frame):
+                self.frame = frame
+
+            def settimeout(self, timeout):
+                pass
+
+            def sendall(self, msg):
+                self.request = json.loads(msg)
+
+            def recv(self, count):
+                frame, self.frame = self.frame[:count], self.frame[count:]
+                return frame
+
+        def reply(token=ident, status="gpu-disabled"):
+            return (
+                json.dumps({"version": 1, "id": token, "status": status}) + "\n"
+            ).encode()
+
+        peer = Peer(reply())
+        go(peer, "prepare", ident)
+        self.assertEqual(peer.request, {"version": 1, "id": ident, "action": "prepare"})
+        for frame in (
+            reply("b" * 32),
+            reply(status="failed"),
+            b"",
+            reply() + reply(),
+            b"x" * 2048,
+        ):
+            with self.assertRaises(Refused):
+                go(Peer(frame), "prepare", ident)
+
+    def test_unexpected_console_or_device_refused(self):
+        for alt in (
+            XML.replace("<devices>", '<devices><hostdev type="usb"/>'),
+            XML.replace('type="vga"', 'type="none"'),
+            XML.replace(
+                "</devices>",
+                '<video><address type="pci" bus="0x7" slot="0" function="0"/></video></devices>',
+            ),
+            XML.replace("/dev/zvol/pcpool/vm/windows", "/dev/nvme0n1"),
+        ):
+            with self.assertRaises(Refused):
+                api["candidate"](alt)
+
+    def test_quit_uses_compositor_not_unlock_or_signal(self):
+        import stat
+        from types import SimpleNamespace
+
+        fn = api["quit_niri"]
+        events = []
+
+        def run(*args, **kwargs):
+            events.append((args, kwargs))
+
+        sock = SimpleNamespace(
+            lstat=lambda: SimpleNamespace(st_mode=stat.S_IFSOCK),
+            stat=lambda: SimpleNamespace(st_uid=1000),
+        )
+        fakes = {
+            "seat": lambda: "2",
+            "prop": lambda *a, **k: "2600" if len(a) > 1 else "inactive",
+            "lock_gone": lambda: True,
+            "string": lambda *a: (
+                "Name=keke\nRemote=no\nService=greetd\nType=wayland\nActive=yes"
+            ),
+            "RUNTIME": SimpleNamespace(glob=lambda pattern: [sock]),
+            "run": run,
+            "wait_for": lambda *a: None,
+            "ctl": lambda *a: events.append((a, {})),
+        }
+        with patch.dict(fn.__globals__, fakes):
+            fn()
+        self.assertEqual(events[0][0], ("niri", "msg", "action", "quit", "-s"))
+        self.assertTrue(events[0][1]["user"])
+        self.assertEqual(events[1][0], ("stop", "greetd.service"))
+
+    def test_gated_greetd_fallback_is_stopped_only_after_lock_and_niri_exit(self):
+        fn = api["finish_graphical_exit"]
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.touch()
+            sessions = ["3"]
+            commands = []
+
+            def stop(*args):
+                commands.append(args)
+                sessions[0] = ""
+
+            fakes = {
+                "GATE": gate,
+                "seat": lambda: sessions[0],
+                "lock_gone": lambda: True,
+                "prop": lambda *a, **k: "inactive",
+                "ctl": stop,
+                "wait_for": lambda predicate, timeout, message: self.assertTrue(
+                    predicate(), message
+                ),
+                "string": lambda *a: (
+                    "Name=keke\nSeat=seat0\nTTY=tty1\nRemote=no\nService=greetd\nType=wayland\nClass=user\nActive=yes"
+                ),
+            }
+            with (
+                patch.dict(fn.__globals__, fakes),
+                self.assertRaisesRegex(Refused, "unexpected graphical session"),
+            ):
+                fn("2")
+            self.assertEqual(commands, [])
+            fakes["string"] = lambda *a: (
+                "Name=keke\nSeat=seat0\nTTY=tty1\nRemote=no\nService=greetd\nType=wayland\nClass=greeter\nActive=yes\nScope=session-3.scope"
+            )
+            with patch.dict(fn.__globals__, fakes):
+                fn("2")
+            self.assertEqual(commands, [("stop", "greetd.service")])
+
+    def test_only_the_already_verified_closing_tty_seat_can_linger(self):
+        fn = api["finish_graphical_exit"]
+
+        def check(remaining, kind, state, expected):
+            seats = iter(["65", remaining])
+            details = {
+                "Name": "keke",
+                "Seat": "seat0",
+                "TTY": "tty1",
+                "Remote": "no",
+                "Service": "greetd",
+                "Type": kind,
+                "State": state,
+                "Class": "greeter",
+                "Scope": f"session-{remaining}.scope",
+            }
+            fakes = {
+                "seat": lambda: next(seats),
+                "lock_gone": lambda: True,
+                "prop": lambda *a, **k: "inactive",
+                "ctl": lambda *a: None,
+                "greetd_seat_details": lambda _: details,
+                "wait_for": lambda probe, timeout, message: self.assertEqual(
+                    probe(), expected, message
+                ),
+            }
+            with patch.dict(fn.__globals__, fakes):
+                fn("65")
+
+        check("65", "tty", "closing", True)
+        check("65", "wayland", "closing", False)
+        check("65", "tty", "active", False)
+        check("66", "tty", "closing", False)
+
+    def test_bridge_power_is_scoped_to_the_exclusive_gpu_board(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            pci = root / "devices"
+            pci.mkdir()
+            parent = root
+            addresses = [*api["GPU_BRIDGES"], *api["PCI"]]
+            for index, a in enumerate(addresses):
+                node = parent / a
+                node.mkdir()
+                (pci / a).symlink_to(node)
+                if index < 2:
+                    (node / "vendor").write_text("0x1002\n")
+                    (node / "device").write_text(api["GPU_BRIDGES"][a] + "\n")
+                    (node / "class").write_text("0x060400\n")
+                    (node / "power").mkdir()
+                    (node / "power/control").write_text(
+                        "auto\n" if index == 0 else "on\n"
+                    )
+                    parent = node
+            locate = api["gpu_bridge_controls"]
+            controls = locate(pci)
+            plan = api["bridge_power_plan"](controls)
+            self.assertEqual(plan, {addresses[0]: "auto", addresses[1]: "on"})
+            operation = api["apply_bridge_power"]
+            check = api["assert_bridge_power_held"]
+            with patch.dict(
+                operation.__globals__, {"gpu_bridge_controls": lambda: locate(pci)}
+            ):
+                with self.assertRaisesRegex(Refused, "power hold lost"):
+                    check(plan)
+                operation(plan, hold=True)
+                check(plan)
+                operation(plan, hold=False)
+                self.assertEqual(api["bridge_power_plan"](controls), plan)
+                (parent / "0000:0c:00.2").mkdir()
+                with self.assertRaisesRegex(
+                    Refused, "not an exclusive graphics-board bridge"
+                ):
+                    operation(plan, hold=True)
+            self.assertEqual(api["bridge_power_plan"](controls), plan)
+
+    def test_return_timeout_never_sends_a_second_guest_power_request(self):
+        fn = api["shutdown_guest"]
+        calls = []
+
+        def state():
+            raise subprocess.TimeoutExpired("virsh domstate", 12)
+
+        with (
+            patch.dict(
+                fn.__globals__,
+                {"virsh": lambda *args: calls.append(args), "vm_state": state},
+            ),
+            self.assertRaisesRegex(Refused, "device teardown; return is unconfirmed"),
+        ):
+            fn("running")
+        self.assertEqual(
+            calls, [("shutdown", fn.__globals__["GUEST"], "--mode", "acpi")]
+        )
+
+    def test_force_drain_uses_verified_niri_without_ipc_and_waits_for_locker(self):
+        fn = api["quit_niri"]
+        endpoint = ("2", "2600", "/fixture")
+        events = []
+        with patch.dict(
+            fn.__globals__,
+            {
+                "niri_endpoint": lambda: endpoint,
+                "run": self.fail,
+                "terminate_verified_niri": lambda target: events.append(
+                    ("term", target)
+                ),
+                "wait_for": lambda probe, timeout, message: events.append(message),
+                "finish_graphical_exit": lambda seat: events.append(("finish", seat)),
+            },
+        ):
+            fn(endpoint, force=True)
+        self.assertEqual(
+            events,
+            [
+                ("term", endpoint),
+                "compositor did not exit",
+                "locker still present; leaving it alone",
+                ("finish", "2"),
+            ],
+        )
+
+    def test_never_stops_greetd_when_locker_remains(self):
+        import stat
+        from types import SimpleNamespace
+
+        fn = api["quit_niri"]
+        sock = SimpleNamespace(
+            lstat=lambda: SimpleNamespace(st_mode=stat.S_IFSOCK),
+            stat=lambda: SimpleNamespace(st_uid=1000),
+        )
+        calls = []
+
+        def wait_for(_probe, _timeout, message):
+            if message.startswith("locker"):
+                raise Refused(message)
+
+        with (
+            patch.dict(
+                fn.__globals__,
+                {
+                    "seat": lambda: "2",
+                    "string": lambda *a: (
+                        "Name=keke\nRemote=no\nService=greetd\nType=wayland\nActive=yes"
+                    ),
+                    "prop": lambda *a, **k: "2600",
+                    "RUNTIME": SimpleNamespace(glob=lambda _: [sock]),
+                    "run": lambda *a, **k: calls.append(a),
+                    "ctl": lambda *a: calls.append(a),
+                    "wait_for": wait_for,
+                },
+            ),
+            self.assertRaisesRegex(Refused, "locker still present"),
+        ):
+            fn()
+        self.assertEqual(calls, [("niri", "msg", "action", "quit", "-s")])
+
+    def test_niri_preflight_refuses_timeout_without_issuing_quit(self):
+        fn = api["probe_niri"]
+        calls = []
+
+        def run(*args, **kwargs):
+            calls.append(args)
+            raise subprocess.TimeoutExpired(args, 4)
+
+        with (
+            patch.dict(
+                fn.__globals__,
+                {"niri_endpoint": lambda: ("2", "2600", "/fake"), "run": run},
+            ),
+            self.assertRaisesRegex(Refused, "no handoff started"),
+        ):
+            fn()
+        self.assertEqual(calls, [("niri", "msg", "--json", "version")])
+
+    def test_audio_stops_socket_activation_before_services(self):
+        fn = api["drain_audio"]
+        calls = []
+        with patch.dict(
+            fn.__globals__,
+            {
+                "ctl": lambda *args, **kwargs: calls.append((args, kwargs)),
+                "prop": lambda *args, **kwargs: "inactive",
+            },
+        ):
+            fn()
+        self.assertEqual(
+            calls,
+            [
+                (("stop", "pipewire.socket", "pipewire-pulse.socket"), {"user": True}),
+                (
+                    (
+                        "stop",
+                        "pipewire.service",
+                        "pipewire-pulse.service",
+                        "wireplumber.service",
+                    ),
+                    {"user": True},
+                ),
+            ],
+        )
+
+    def test_vga_start_uses_the_persistent_vga_definition(self):
+        fn = api["start_vga"]
+        events = []
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": Path(directory) / "absent",
+                    "is_native": lambda: True,
+                    "vm_state": lambda: "shut off",
+                    "assert_guest_boot_policy": lambda: None,
+                    "virsh": lambda *a, **k: events.append(a) or XML,
+                    "console_available": lambda: events.append("check console"),
+                    "console_start": lambda: events.append("start console"),
+                },
+            ),
+        ):
+            fn()
+        self.assertEqual(
+            events,
+            [
+                ("dumpxml", "--inactive", "pc-win"),
+                "check console",
+                ("start", "pc-win"),
+                "start console",
+            ],
+        )
+
+    def test_vga_stop_waits_for_shutdown_before_closing_console(self):
+        fn = api["stop_vga"]
+        events = []
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": Path(directory) / "absent",
+                    "is_native": lambda: True,
+                    "vm_state": lambda: "running",
+                    "virsh": lambda *a, **k: XML,
+                    "shutdown_guest": lambda state: events.append(state),
+                    "console_stop": lambda: events.append("close console"),
+                },
+            ),
+        ):
+            fn()
+        self.assertEqual(events, ["running", "close console"])
+
+    def test_console_mapping_excludes_funnel_and_other_upstreams(self):
+        fn = api["console_mapping"]
+        host = api["CONSOLE_HOST"]
+        cfg = {
+            "TCP": {"8443": {"HTTPS": True}},
+            "Web": {host: {"Handlers": {"/": {"Proxy": api["CONSOLE_PROXY"]}}}},
+        }
+        self.assertTrue(fn(cfg))
+        cfg["AllowFunnel"] = {host: True}
+        self.assertFalse(fn(cfg))
+        cfg.pop("AllowFunnel")
+        cfg["Web"][host]["Handlers"]["/"]["Proxy"] = "http://127.0.0.1:9931"
+        self.assertFalse(fn(cfg))
+
+    def test_return_does_not_read_connector_state_or_touch_edid(self):
+        fn = api["restore_linux"]
+        commands = []
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.touch()
+            with patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": gate,
+                    "vm_state": lambda: "shut off",
+                    "is_native": lambda: True,
+                    "lock_gone": lambda: True,
+                    "prop": lambda *a, **k: "inactive",
+                    "drain_audio": lambda: None,
+                    "no_gpu_users": lambda: None,
+                    "connectors": lambda: [Path(directory) / "disconnected"],
+                    "run": lambda *a, **k: commands.append(a),
+                    "ctl": lambda *a, **k: None,
+                    "invoke_client": lambda *a: {"gpu_handoff_blocked": False},
+                },
+            ):
+                fn()
+            self.assertFalse(gate.exists())
+        self.assertEqual(commands, [])
+
+    def test_force_refuses_uninterruptible_compositor_before_attach(self):
+        check = api["assert_desktop_kernel_progress"]
+        with TemporaryDirectory() as directory:
+            proc = Path(directory)
+            thread = proc / "42/task/87"
+            thread.mkdir(parents=True)
+            (thread / "stat").write_text("87 (niri thread (render)) S 0 0")
+            self.assertFalse(check("42", proc=proc))
+            (thread / "stat").write_text("87 (niri thread (render)) T 0 0")
+            self.assertTrue(check("42", proc=proc))
+            (thread / "stat").write_text("87 (niri thread (render)) D 0 0")
+            with self.assertRaisesRegex(Refused, "no forced detach submitted"):
+                check("42", proc=proc)
+            with self.assertRaisesRegex(Refused, "compositor changed"):
+                check("43", proc=proc)
+
+    def test_both_attach_paths_record_intent_before_dispatch_and_refuse_repeat(self):
+        fn = api["submit_attach"]
+        for mode in ("normal", "force"):
+            with self.subTest(mode=mode), TemporaryDirectory() as directory:
+                gate = Path(directory) / "gate"
+                receipt = gate.with_name("force-submitted")
+                calls = []
+
+                def timeout(*args, receipt=receipt, mode=mode, calls=calls, **kwargs):
+                    self.assertEqual(
+                        receipt.read_text(), f"unverified {mode} libvirt submission\n"
+                    )
+                    calls.append(args)
+                    raise subprocess.TimeoutExpired("virsh", 1)
+
+                with patch.dict(fn.__globals__, {"GATE": gate, "virsh": timeout}):
+                    with self.assertRaisesRegex(Refused, "do not retry"):
+                        fn(23, mode=mode, timeout=1)
+                    with self.assertRaises(FileExistsError):
+                        fn(23, mode=mode, timeout=1)
+                self.assertEqual(len(calls), 1)
+
+    def test_unverified_force_receipt_fences_force_and_get(self):
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.touch()
+            (gate.parent / "force-submitted").touch()
+            for action in ("force_drop", "get_gpu"):
+                fn = api[action]
+                with (
+                    patch.dict(fn.__globals__, {"GATE": gate}),
+                    self.assertRaisesRegex(Refused, "submission"),
+                ):
+                    fn()
+            self.assertTrue(gate.exists())
+
+    def test_split_park_verifies_no_users_and_does_not_reattach(self):
+        fn = api["finish_split_pci_return"]
+        calls = []
+        with patch.dict(
+            fn.__globals__,
+            {
+                "assert_bridge_power_held": lambda p: calls.append("pm"),
+                "assert_d3cold_blocked": lambda: calls.append("d3cold"),
+                "no_gpu_users": lambda: calls.append("no users"),
+                "verify_gpu_config": lambda: calls.append("config"),
+                "drivers": lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+                "change_pci_binding": self.fail,
+                "restore_linux": self.fail,
+            },
+        ):
+            fn({}, d3cold={}, park=True)
+        self.assertEqual(calls, ["pm", "d3cold", "no users", "config"])
+
+    def test_live_config_rejects_all_ones_short_or_wrong_identity(self):
+        fn = api["verify_gpu_config"]
+        with TemporaryDirectory() as directory:
+            pci = Path(directory)
+            gpu, audio = api["PCI"]
+            for a in (gpu, audio):
+                (pci / a).mkdir()
+            (pci / audio / "config").write_bytes(bytes.fromhex("021030ab"))
+            gpu_config = pci / gpu / "config"
+            for invalid in ("ffffffff", "", "02107e", "021030ab"):
+                gpu_config.write_bytes(bytes.fromhex(invalid))
+                with self.assertRaisesRegex(Refused, "refusing next stage"):
+                    fn(pci)
+            gpu_config.write_bytes(bytes.fromhex("02107e74"))
+            fn(pci)
+
+    def test_native_probe_rejects_inaccessible_or_unknown_gpu_power(self):
+        fn = api["require_gpu_d0"]
+        with TemporaryDirectory() as directory:
+            pci = Path(directory)
+            node = pci / next(iter(api["PCI"]))
+            node.mkdir()
+            state = node / "power_state"
+            for mode in ("D3cold", "D3hot", "unknown"):
+                state.write_text(mode)
+                with self.assertRaisesRegex(Refused, "no native probe submitted"):
+                    fn(pci)
+            state.write_text("D0")
+            fn(pci)
+
+    def test_unprobe_only_unbinds_the_expected_gpu_and_records_identity(self):
+        fn = api["unprobe_vfio_gpu"]
+        gpu, audio = api["PCI"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            gate = root / "gate"
+            gate.write_text('{"uuid":"expected"}')
+            pci = root / "pci"
+            node = pci / gpu
+            node.mkdir(parents=True)
+            vfio = root / "vfio-pci"
+            vfio.mkdir()
+            (node / "driver").symlink_to(vfio)
+            override = node / "driver_override"
+            override.write_text("vfio-pci\n")
+            states = iter(
+                ({gpu: "vfio-pci", audio: "vfio-pci"}, {gpu: None, audio: "vfio-pci"})
+            )
+            with patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": gate,
+                    "assert_guest_stopped": lambda: None,
+                    "drivers": lambda: next(states),
+                },
+            ):
+                fn(pci=pci, vfio=vfio)
+                self.assertTrue(api["unbound_gpu_verified"]())
+            self.assertEqual((vfio / "unbind").read_text(), gpu + "\n")
+            self.assertEqual(override.read_text(), "vfio-pci\n")
+            self.assertFalse((root / "force-submitted").exists())
+
+    def test_split_reattach_timeout_keeps_receipt_and_does_not_retry(self):
+        fn = api["change_pci_binding"]
+        address = "0000:0c:00.0"
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.touch()
+            receipt = gate.with_name("force-submitted")
+            calls = []
+
+            def rpc(*args, **kwargs):
+                if args[0] == "list":
+                    return b""
+                self.assertEqual(
+                    receipt.read_text(), f"unverified nodedev-reattach {address}\n"
+                )
+                calls.append(args)
+                raise subprocess.TimeoutExpired("virsh", 35)
+
+            with patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": gate,
+                    "vm_state": lambda: "shut off",
+                    "virsh": rpc,
+                    "drivers": lambda: {address: "vfio-pci"},
+                },
+            ):
+                with self.assertRaisesRegex(Refused, "no further PCI changes"):
+                    fn(address, detach=False)
+                with self.assertRaises(FileExistsError):
+                    fn(address, detach=False)
+                with self.assertRaisesRegex(Refused, "standalone PCI change"):
+                    api["recover_force_receipt"]()
+            self.assertEqual(calls, [("nodedev-reattach", "pci_0000_0c_00_0")])
+
+    def test_get_force_does_not_treat_shut_off_as_a_resolved_submission(self):
+        fn = api["get_gpu"]
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.touch()
+            receipt = gate.with_name("force-submitted")
+            receipt.write_text("unverified normal libvirt submission\n")
+            with (
+                patch.dict(
+                    fn.__globals__, {"GATE": gate, "vm_state": lambda: "shut off"}
+                ),
+                self.assertRaisesRegex(Refused, "no proven running guest"),
+            ):
+                fn(force=True)
+            self.assertTrue(receipt.exists())
+
+    def test_verified_get_force_receipt_needs_running_guest_and_original_uuid(self):
+        fn = api["recover_force_receipt"]
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.write_text('{"uuid":"fixture"}')
+            receipt = gate.with_name("force-submitted")
+            receipt.write_text("unverified force libvirt submission\n")
+            audits = []
+            with patch.dict(
+                fn.__globals__,
+                {
+                    "GATE": gate,
+                    "vm_state": lambda: "running",
+                    "virsh": lambda *a, **k: XML,
+                    "verify_running": lambda *a, **k: audits.append(k),
+                },
+            ):
+                fn()
+            self.assertEqual(audits, [{"expected_state": "running", "split": False}])
+            self.assertFalse(receipt.exists())
+
+    def test_get_never_resumes_or_forces_paused_guest(self):
+        fn = api["get_gpu"]
+        with TemporaryDirectory() as directory:
+            gate = Path(directory) / "gate"
+            gate.write_text('{"uuid":"fixture", "remote":false}')
+            with (
+                patch.dict(
+                    fn.__globals__,
+                    {
+                        "GATE": gate,
+                        "vm_state": lambda: "paused",
+                        "virsh": lambda *a, **k: XML,
+                    },
+                ),
+                self.assertRaisesRegex(Refused, "paused"),
+            ):
+                fn()
+            self.assertTrue(gate.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

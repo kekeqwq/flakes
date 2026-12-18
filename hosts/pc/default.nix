@@ -1,16 +1,43 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  gpuHandoffGate = import ./gpu-handoff-gate.nix;
+in
 {
   imports = [
     ../../NixOS/desktop/baseline.nix
     ./storage.nix
     ./llama.nix
     ./qwen-image.nix
+    ./gpu-handoff.nix
+    ./gpu-handoff-boot-tests.nix
+    ./win-console.nix
   ];
 
   # Keep the public OVMF and VirtIO paths referenced by the private domain alive.
   # Activation never defines a guest, creates storage or touches the LAN bridge.
   system.build.pcWindowsInstall = import ./windows-install.nix { inherit pkgs; };
   system.extraDependencies = [ config.system.build.pcWindowsInstall ];
+
+  # An on-demand report, not a service or a privileged switching wrapper.
+  system.build.pcGpuStatus = pkgs.writeTextFile {
+    name = "gpu-status";
+    destination = "/bin/gpu-status";
+    executable = true;
+    text =
+      "#!${pkgs.python3}/bin/python3 -ISB\n"
+      + builtins.replaceStrings [ "@handoffGate@" ] [ gpuHandoffGate ] (
+        builtins.readFile ./gpu-status.py
+      );
+    checkPhase = ''
+      ${pkgs.python3}/bin/python3 -ISB ${./gpu-status.test.py} "$target"
+    '';
+  };
+  environment.systemPackages = [ config.system.build.pcGpuStatus ];
 
   # Only the privileged system daemon manages the bridge and guest devices.
   # Do not grant keke membership in libvirtd/disk or enable session bridging.
@@ -53,22 +80,53 @@
 
   networking.hostName = "pc";
   networking.networkmanager.enable = true;
+  my.pc.gpuHandoff = {
+    enable = true;
+    splitPciTrial = true;
+    vfioDisableIdleD3 = true;
+    windowsControl = true;
+    # Only the temporary passthrough XML gets this ID. Without it Windows
+    # reported AMD vDisplay instead of the physical GC553PRO and SAMZHE.
+    windowsHypervVendorTrial = true;
+  };
 
-  # The only attached display is the HDMI capture card (A/Vaux GC553PRO).
-  # Keep the desktop at its 1440p120 mode with an enlarged scale; Sunshine is
-  # assigned to this connector only and creates no virtual output.
+  # Conditions gate *new starts* only. The handoff must still let the existing
+  # compositor exit normally and confirm that no locker or GPU user remains.
+  # With no handoff in progress, greetd autologin and idle locking are unchanged.
+  systemd.user.services = lib.genAttrs [ "niri" "pipewire" "pipewire-pulse" "wireplumber" ] (_: {
+    overrideStrategy = "asDropin";
+    unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
+  });
+  systemd.user.sockets = lib.genAttrs [ "pipewire" "pipewire-pulse" ] (_: {
+    overrideStrategy = "asDropin";
+    unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
+  });
+  systemd.services.greetd.unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
+  systemd.services.pc-llama.unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
+
+  # The GC553PRO is a local USB monitoring path, not the remote display.
+  # The always-connected SAMZHE HDMI emulator supplies the remote output.
   my.desktop.niri.outputs = ''
     output "HDMI-A-1" {
         mode "2560x1440@119.998"
         scale 2
     }
+    output "HDMI-A-2" {
+        mode "1920x1080@60.000"
+        scale 1
+        focus-at-startup
+    }
   '';
 
   my.sunshine = {
     enable = true;
-    capture = "HDMI-A-1";
+    capture = "HDMI-A-2";
     proxy = false;
-    settings.sunshine_name = "pc";
+    # Auto-probing the portal can block startup behind the locked session.
+    settings = {
+      sunshine_name = "pc";
+      capture = "kms";
+    };
   };
 
   # Ryzen 7 5700X3D, Radeon Navi 32, Intel AX200 and I225-V. Use the

@@ -10,3 +10,29 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 同一把 FIDO2 Key 分别登记两个 LUKS2 头，要求物理触摸，不存 PIN、恢复口令、密钥或头部备份。启动顺序 A → B → 导入池；各卷保留不依赖 Key 的恢复口令。安装用 `systemd-cryptenroll --fido2-device=auto --fido2-with-client-pin=no --fido2-with-user-presence=yes --fido2-with-user-verification=no` 分别登记。另行验证两卷的恢复口令，并分别离线备份 LUKS 头。
 
 用两块 `/dev/mapper/pcroot{a,b}` 建两项单盘 vdev（**不写 `mirror`/`raidz`**），`ashift=12`、`compression=zstd`、`atime=off`，无冗余。`pcpool/root`、`pcpool/nix` 分别在 `/`、`/nix` 早装载，`pcpool/home` 保持原生 ZFS 挂载。安装完成后正常卸载和导出池，再从 EFI 启动；Live 的开放 root SSH 不属于安装配置。构建通过不等同于冷启动双触摸验收。
+
+## `vpc` — RX 7800 XT 交接（仅 PC）
+
+- `vpc start` / `vpc stop`：虚拟 VGA 模式，Linux 保留 AMD 显卡和推理；Windows 不启动 Sunshine。
+- `vpc drop`：确认模型空闲、正常退出 Linux 图形会话，将 AMD 显卡和 HDMI 音频交给 Windows。来宾启动后，专用 VirtIO 控制任务先启用 AMD，再启动 Windows Sunshine。临时直通 XML 设置 Hyper-V vendor ID，使 Windows 枚举两个实体 HDMI；持久 VGA XML 不变。
+- `vpc get`：先让来宾停止 Sunshine、停用 AMD，再正常关机。检查真实 PCI 配置空间，分段解绑 VFIO、回绑原生驱动；恢复 Linux 的空载模型服务和省电设置。公共 CLI 无 `--force`；不回退到不安全的裸关机，也不强制断电。
+- `vpc status [--json]` 只读。短期 tailnet noVNC `:8443` 在 Windows 运行时可用，关机后撤销；模型路由 `:443` 独立保留。Windows Sunshine 与 Moonlight 使用来宾自己的尾网地址。
+
+[Windows 一次性安装与锁屏验收](./WINDOWS-GPU-SHUTDOWN.md) 属于私有来宾部署，不会被 NixOS 重启时重新安装。默认不启动来宾，Linux 原生持有 GPU。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
+
+### 历史故障与备用诊断
+
+2026-12-18 的虚拟 HDMI 测试出现 DMCUB 错误和 atomic commit 超时；随后的强制直通卡在 `amdgpu_pci_remove` 等 `drm_mode_rmfb` 工作完成。`driver` 链接消失不代表解绑已经返回。`vpc status` 的 `force_submission_unverified=true` 或来宾状态未知时，不重复提交、不强行回绑，也不删除回执。已移除 PC 的软件 EDID 注入；`vpc` 不再读取或写入显卡 EDID。Linux 远程桌面（Sunshine/Moonlight）使用 RX 7800 XT 上常驻的 SAMZHE HDMI 欺骗器 `HDMI-A-2`（1080p60），Niri 启动时优先聚焦该输出。`HDMI-A-1` 的 AVerMedia GC553PRO（1440p120）只作本地 USB 采集监看。Windows 的 tailnet noVNC 仍是独立的虚拟 VGA 控制台。
+
+不要重放已淘汰的软件虚拟 HDMI 或强制解绑路径。遇到 DMCUB、runtime resume 或 CRTC timeout 异常就停并检查 `vpc status`，不进入解绑。
+
+临时启用 `my.pc.gpuHandoff.bootTests.enable = true;` 可添加两个 **非默认**的 systemd-boot 选项；它们基于原配置，内核、固件、ZFS 和磁盘解锁策略不变。只选一项，不叠加：
+
+| 启动项 | 唯一实验参数 | 核对与代价 |
+|---|---|---|
+| `pc-gpu-runpm-off` | `amdgpu.runpm=0` | `/sys/module/amdgpu/parameters/runpm` 应是 `0`。仅做短时对照：日志的 DMCUB 错误紧跟在 runtime resume 之后，但不证明因果。可能增加空闲功耗，不作为 24 小时运行的配置。 |
+| `pc-gpu-no-fbdev` | `drm_client_lib.active=` | `/sys/module/drm_client_lib/parameters/active` 应为空。不创建内核 DRM fbdev 客户端，隔离本次 `rmfb` 路径，但不保证能避免 AMD 显示卡死；可能影响 Plymouth、VT 或开机解锁画面。只在有默认启动项和本地恢复手段时测。 |
+
+常用启动项保留 AMD runtime PM 的 `auto`；先完成不开虚拟 HDMI 的基线，再决定是否临时使用 `pc-gpu-runpm-off` 对照。即使该对照不复现，也不把它直接作为常驻修复：优先使用常驻硬件欺骗器，或进一步查找只针对显示激活路径的驱动/固件修复。对照结束回默认项；检查 GPU 的 `power/runtime_status` 能否在真正空闲时进入 `suspended`，不把 `auto` 设置等同于已测到省电。
+
+不使用 `nomodeset`、`amdgpu.dc=0`、强制卸载驱动或绕过 IOMMU 作为默认预防。若同一输入下仍复现，再比较已验证能构建匹配 ZFS 模块的内核/固件版本；一次只换一个变量，保留已知可启动的 generation。这里只准备候选，不会自动安装启动项或重启。
