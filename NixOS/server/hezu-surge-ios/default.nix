@@ -9,6 +9,7 @@ let
     set -eu
     umask 077
     ulimit -c 0
+    export HEZU_OUTLOOK=${import ./outlook.nix { inherit pkgs; }}
     export PATH=${
       pkgs.lib.makeBinPath [
         pkgs.bark-server

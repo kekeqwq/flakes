@@ -364,11 +364,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1797465227,
-        "narHash": "sha256-8ZsGVr76AmWmbnKiwulWWTp+502SG8q+4dwWnvU5GNU=",
+        "lastModified": 1797546889,
+        "narHash": "sha256-SCGy5jqG7LPgn6HVnpUTxyGM+9OFdYkVnOxq9+skHxs=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "e6377c1e1e3d040f0ca5457ba04288e4bcb91552",
+        "rev": "5bc09b9252463ac0b9195e3f841f3cd4588585ab",
         "type": "github"
       },
       "original": {
@@ -390,11 +390,11 @@
         "nixpkgs-x86_64-darwin": "nixpkgs-x86_64-darwin"
       },
       "locked": {
-        "lastModified": 1797447697,
-        "narHash": "sha256-E7B8doQSpQiNs2KE9XPtrERpsw0oTYGqGKFaqkIysVg=",
+        "lastModified": 1797520328,
+        "narHash": "sha256-9fjKXB0zq8iS9AK3mY1oLvOJzz97a4zyC/TIap5ST5k=",
         "owner": "lukasl-dev",
         "repo": "pi.nix",
-        "rev": "27656c0649f5fd68dc9ef4cc7fd318efc13e96eb",
+        "rev": "8903242f705fe2e749d72836f2104d075c724410",
         "type": "github"
       },
       "original": {
@@ -410,10 +410,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1797504121,
-        "narHash": "sha256-Kd4yh/j2IBb0QC4pFGgGw0g8q2zXl9TEEzUW/q+uMH0=",
+        "lastModified": 1797550113,
+        "narHash": "sha256-h/H3N7vi1E0L+jrIEOTjDgeClHqxgVjyFEsTuEClseo=",
         "type": "tarball",
-        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.2-snapshot.3391.tar.gz"
+        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.2-snapshot.3443.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -441,11 +441,11 @@
     "spotx-bash": {
       "flake": false,
       "locked": {
-        "lastModified": 1796841374,
-        "narHash": "sha256-NgksFHkaczp0sDYa/Kq00pVST2n3g9g7sNX90eIqX/w=",
+        "lastModified": 1797538889,
+        "narHash": "sha256-oEXqXG+vtpuDE2/jB4t/C0MWmzJnGOloTZLfphLu89E=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Bash",
-        "rev": "fad6f7e3c41658cf95cf5ed4a40d87e218b28cea",
+        "rev": "3d087c0fcf430b3bbdb7dd0380ea5d6cdadc91fa",
         "type": "github"
       },
       "original": {
@@ -463,11 +463,11 @@
         "spotx-bash": "spotx-bash"
       },
       "locked": {
-        "lastModified": 1797455398,
-        "narHash": "sha256-bq1G8Z2iGfg+HwRBS/jFkdHBXRtVQSQodW25wk0KoEU=",
+        "lastModified": 1797545417,
+        "narHash": "sha256-oLExicCuF78WmVPJmyMWNpHoJcoCG+rxYB5wbfVsxMs=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
-        "rev": "cf97cad078fa4f23131aa002cb184fa0544a3df8",
+        "rev": "28d9969b0e5b22c08963cf42071d52220ad802a4",
         "type": "github"
       },
       "original": {
@@ -501,11 +501,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797517557,
-        "narHash": "sha256-9nL9Ex9i+VEGvNw4uCBo/mwbEfheiHkAqmh9jC3OmqA=",
+        "lastModified": 1797520885,
+        "narHash": "sha256-zxhN3gCtxnH0XMKuNSMGr49petwnewytG63q3AMjFDc=",
         "owner": "kekeqwq",
         "repo": "surface.nix",
-        "rev": "77736300a74ad617a51de603a002e14dd4880c22",
+        "rev": "39ab87ee32592d9d1ed3c7e2a190a0b78ad621b1",
         "type": "github"
       },
       "original": {

@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -30,6 +31,7 @@ STATE = Path.home() / ".local/state/hezu-surge-ios"
 DEVICE = STATE / "device"
 ACCOUNT = STATE / "telegram.json"
 HISTORY = STATE / "history.json"
+OUTLOOK = STATE / "outlook"
 MAX_AGE = 300
 PUSH_ERRORS = (OSError, http.client.HTTPException, RuntimeError, ValueError, KeyError)
 
@@ -122,6 +124,10 @@ def bark_post(path, endpoint, data):
         conn.close()
 
 
+def clock(timestamp):
+    return datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec="seconds")
+
+
 def push(token, mid, text):
     # Register only on a private, short-lived local Bark socket. The device token
     # is not a public Bark key; it never goes into a URL, argv or environment.
@@ -149,7 +155,8 @@ def push(token, mid, text):
                         "device_key": device["device_key"],
                         "title": "Surge iOS · 合租提醒"
                         if mid
-                        else "Surge iOS · 配对测试",
+                        else "Surge iOS · 测试，非车位",
+                        "subtitle": f"#{mid or 'test'} · PC {time.strftime('%T')}",
                         "body": " ".join(
                             re.split(r"UID\s*[:：]", text, flags=re.IGNORECASE)[
                                 0
@@ -158,7 +165,7 @@ def push(token, mid, text):
                         "url": f"https://t.me/{CHANNEL}/{mid}"
                         if mid
                         else f"https://t.me/{CHANNEL}",
-                        "id": f"{CHANNEL}-{mid or 'test'}",
+                        "id": f"{CHANNEL}-{mid}" if mid else f"test-{time.time_ns()}",
                         "group": "Surge iOS",
                         "level": "timeSensitive",
                         "sound": "minuet",
@@ -172,16 +179,227 @@ def push(token, mid, text):
                     server.kill()
 
 
+def graph(home, mode, payload=None):
+    # No inherited desktop bus, shell profile, Graph session, user secrets or
+    # proxy settings. Only the interactive login may print to the terminal.
+    with tempfile.TemporaryDirectory(dir=os.environ["XDG_RUNTIME_DIR"]) as runtime:
+        proc = subprocess.Popen(
+            [os.environ["HEZU_OUTLOOK"], mode],
+            cwd=home,
+            env={
+                "HOME": str(home),
+                "XDG_RUNTIME_DIR": runtime,
+                "TMPDIR": runtime,
+                "LANG": "C.UTF-8",
+            },
+            stdin=subprocess.PIPE,
+            stdout=None if mode == "login" else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        try:
+            data = json.dumps(payload).encode() if payload else None
+            proc.communicate(data, timeout=None if mode == "login" else 40)
+        finally:
+            if proc.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        if proc.returncode:
+            raise subprocess.CalledProcessError(proc.returncode, proc.args)
+
+
+def send_mail(mid, published, observed):
+    # Don't forward free-form post text, contact details or arbitrary links.
+    recipient = json.loads((OUTLOOK / "recipient").read_text())
+    title = f"合租提醒 #{mid}" if mid else "测试，非车位"
+    link = f"https://t.me/{CHANNEL}/{mid}" if mid else "测试通知，不是新车位。"
+    graph(
+        OUTLOOK,
+        "send",
+        {
+            "message": {
+                "subject": f"Surge iOS · {title} · PC {time.strftime('%T')}",
+                "body": {
+                    "contentType": "Text",
+                    "content": f"{link}\n\n发布：{clock(published)}\nPC 发现：{clock(observed)}",
+                },
+                "toRecipients": [{"emailAddress": {"address": recipient}}],
+            },
+            "saveToSentItems": True,
+        },
+    )
+
+
+def setup_mail():
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise RuntimeError("interactive terminal required")
+    warnings.simplefilter("error", getpass.GetPassWarning)
+    if not DEVICE.is_file() or not HISTORY.is_file():
+        sys.exit("请先完成 Bark 配对。")
+    if OUTLOOK.exists():
+        sys.exit("已有 Outlook 配置；不会覆盖。请先按 README 停用旧配置。")
+    print("收件端：输入 iPhone 和 Mac 共用的 Outlook 地址，不回显。")
+    print("发件端：稍后仅在微软官网登录发件小号。此处不要输入任何密码。")
+    recipient = getpass.getpass("收件邮箱：").strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_+.-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", recipient):
+        sys.exit("地址格式不正确。")
+    if getpass.getpass("再次输入收件邮箱：").strip() != recipient:
+        sys.exit("地址不一致，未配置。")
+    print("请先打开 https://microsoft.com/devicelogin ，备好发件小号。")
+    print(
+        "Microsoft Graph Command Line Tools：核对发信及保持登录权限，不要分享设备码。"
+    )
+    while True:
+        input("准备好后按回车取码（微软通常给 15 分钟），或 Ctrl+C 退出：")
+        try:
+            pair_mail(recipient)
+        except subprocess.CalledProcessError as exc:
+            reason = {
+                10: "未完成授权，请检查微软页面或网络",
+                11: "授权没有持久保存",
+                12: "授权范围与仅发信不符，请核对微软页面",
+                13: "本次设备码已失效",
+                14: "本次授权已取消",
+                15: "连接微软认证服务失败，请检查网络",
+            }.get(exc.returncode, "微软登录程序未完成")
+            print(f"{reason}（{exc.returncode}）。收件地址已保留在本次会话。")
+        except subprocess.TimeoutExpired:
+            print("后台授权验证超时。收件地址已保留在本次会话。")
+        else:
+            print("Outlook 已配对。下次新匹配自动双发，不补发历史消息。")
+            return
+
+
+def pair_mail(recipient):
+    with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+        home = Path(tmp)
+        key = home / "key"
+        key.touch(mode=0o600, exist_ok=False)
+        key.write_text(os.urandom(32).hex())
+        save(home / "recipient", recipient)
+        print(
+            "\033[?1049h\033[2J\033[H请在 https://microsoft.com/devicelogin 登录发件小号。"
+        )
+        try:
+            graph(home, "login")
+        finally:
+            print("\033[2J\033[?1049l", end="")
+        print("正在用新的无桌面进程验证授权…")
+        graph(home, "check")
+        home.rename(OUTLOOK)
+
+
+def show_timings():
+    samples = json.loads(HISTORY.read_text()).get("timings", {})
+    for mid, record in samples.items():
+        posted = record["published"]
+        observed = record["observed"]
+        print(f"#{mid} {record['via']} {clock(posted)} → PC +{observed - posted:.2f}s")
+        for name in ("bark", "mail"):
+            if name in record:
+                item = record[name]
+                line = (
+                    f"  {name}: {item['result']} · start +{item['start'] - posted:.2f}s"
+                )
+                if "end" in item:
+                    line += f" · end +{item['end'] - posted:.2f}s"
+                if item.get("attempts", 0) > 1:
+                    line += f" · attempts {item['attempts']}"
+                print(line)
+    if not samples:
+        print("No timing samples yet.")
+
+
 class Alerts:
     def __init__(self):
         self.token = json.loads(DEVICE.read_text())
         state = json.loads(HISTORY.read_text())
         self.start = state["start"]
         self.seen = set(state["seen"])
+        self.timings = state.get("timings", {})
+        self.mail_tasks = set()
         self.lock = asyncio.Lock()
         self.delivery = "no alerts this run"
 
-    async def consider(self, mid, published, text):
+    def summary(self):
+        return f"{self.delivery} · mail={'on' if OUTLOOK.is_dir() else 'off'}"
+
+    def persist(self):
+        save(
+            HISTORY,
+            {"start": self.start, "seen": sorted(self.seen), "timings": self.timings},
+        )
+
+    def schedule_mail(self, mid, record):
+        task = asyncio.create_task(self.mail(mid, record))
+        self.mail_tasks.add(task)
+        task.add_done_callback(self.mail_tasks.discard)
+
+    def resume_mail(self):
+        # Never replay historical posts, accepted mail or interrupted POSTs.
+        for key, record in self.timings.items():
+            if "retry_at" in record.get("mail", {}):
+                self.schedule_mail(int(key), record)
+
+    async def mail(self, mid, record):
+        item = record["mail"]
+        while True:
+            if "retry_at" in item:
+                await asyncio.sleep(max(0, item["retry_at"] - time.time()))
+                del item["retry_at"]
+                if not OUTLOOK.is_dir() or record["published"] < time.time() - MAX_AGE:
+                    item.update(result="retry skipped", end=time.time())
+                    self.persist()
+                    return
+            # Record the attempt before submission. A timeout or crash after
+            # sending the POST is ambiguous, so only retry known pre-POST errors.
+            item.update(attempts=item.get("attempts", 0) + 1, result="unconfirmed")
+            item.pop("end", None)
+            self.persist()
+            try:
+                await asyncio.to_thread(
+                    send_mail, mid, record["published"], record["observed"]
+                )
+                result = "Graph accepted"
+            except subprocess.CalledProcessError as exc:
+                result = f"Graph failed ({exc.returncode})"
+                # Auth network failure or the private keyring lock was busy.
+                if exc.returncode in (15, 75) and item["attempts"] < 3:
+                    item["retry_at"] = time.time() + (
+                        5 if item["attempts"] == 1 else 15
+                    )
+            except PUSH_ERRORS + (subprocess.TimeoutExpired,) as exc:
+                result = f"Mail unconfirmed ({type(exc).__name__})"
+            item.update(result=result, end=time.time())
+            self.persist()
+            print(f"{result}: {mid} · {clock(item['end'])}")
+            if "retry_at" not in item:
+                return
+
+    async def test(self):
+        now = time.time()
+        print(f"TEST · PC {clock(now)}")
+
+        async def probe(name, func, *args):
+            try:
+                await asyncio.to_thread(func, *args)
+            except subprocess.CalledProcessError as exc:
+                result = f"failed (exit {exc.returncode})"
+            except PUSH_ERRORS + (subprocess.TimeoutExpired,) as exc:
+                result = f"unconfirmed ({type(exc).__name__})"
+            else:
+                result = "accepted"
+            print(f"{name} {result} · +{time.time() - now:.2f}s")
+            return result == "accepted"
+
+        jobs = [probe("APNs", push, self.token, None, "这是链路测试，不是新车位。")]
+        if OUTLOOK.is_dir():
+            jobs.append(probe("Graph", send_mail, None, now, now))
+        if not all(await asyncio.gather(*jobs)):
+            sys.exit(1)
+
+    async def consider(self, mid, published, text, via="public"):
         async with self.lock:
             if (
                 mid in self.seen
@@ -190,22 +408,43 @@ class Alerts:
             ):
                 return
             if matches(text):
+                now = time.time()
+                key = str(mid)
+                if key not in self.timings:
+                    record = {"published": published, "observed": now, "via": via}
+                    self.timings[key] = record
+                    if len(self.timings) > 64:
+                        del self.timings[next(iter(self.timings))]
+                    if OUTLOOK.is_dir():
+                        record["mail"] = {"start": now, "result": "unconfirmed"}
+                        self.schedule_mail(mid, record)
+                record = self.timings[key]
                 for delay in (0, 2, 5):
                     if delay:
                         await asyncio.sleep(delay)
+                    if published < time.time() - MAX_AGE:
+                        return
+                    bark = record.setdefault(
+                        "bark", {"start": time.time(), "result": "unconfirmed"}
+                    )
+                    bark["attempts"] = bark.get("attempts", 0) + 1
                     try:
                         await asyncio.to_thread(push, self.token, mid, text)
-                        self.delivery = f"APNs accepted: {mid}"
-                        print(self.delivery)
-                        break
                     except PUSH_ERRORS as exc:
                         self.delivery = f"Push failed: {mid} ({type(exc).__name__})"
+                        bark.update(result=type(exc).__name__, end=time.time())
+                        self.persist()
                         print(self.delivery)
+                    else:
+                        self.delivery = f"APNs accepted: {mid}"
+                        bark.update(result="APNs accepted", end=time.time())
+                        print(self.delivery)
+                        break
                 else:
-                    return  # Let the next reconciliation retry while still fresh.
+                    return  # Reconcile only Bark while the post is still fresh.
             self.seen.add(mid)
             self.seen = set(sorted(self.seen)[-512:])
-            save(HISTORY, {"start": self.start, "seen": sorted(self.seen)})
+            self.persist()
 
 
 async def watch_public(alerts, *, retry_live=False):
@@ -222,7 +461,7 @@ async def watch_public(alerts, *, retry_live=False):
         else:
             for post in posts:
                 await alerts.consider(*post)
-            status(f"{mode} @hezu2 (20s polling) · {alerts.delivery}")
+            status(f"{mode} @hezu2 (20s polling) · {alerts.summary()}")
         await asyncio.sleep(delay)
 
 
@@ -242,20 +481,20 @@ async def watch_live(alerts):
 
         async def process(message):
             await alerts.consider(
-                message.id, message.date.timestamp(), message.message or ""
+                message.id, message.date.timestamp(), message.message or "", "mtproto"
             )
 
         @client.on(events.NewMessage(chats=channel))
         async def incoming(event):
             await process(event.message)
-            status(f"MTProto @hezu2 · {alerts.delivery}")
+            status(f"MTProto @hezu2 · {alerts.summary()}")
 
         # Repair short gaps without holding up live updates during the RPC.
         while client.is_connected():
             recent = await asyncio.wait_for(client.get_messages(channel, limit=50), 40)
             for message in reversed(recent):
                 await process(message)
-            status(f"MTProto @hezu2 · {alerts.delivery}")
+            status(f"MTProto @hezu2 · {alerts.summary()}")
             done, _ = await asyncio.wait([client.disconnected], timeout=90)
             if done:
                 break
@@ -265,6 +504,7 @@ async def watch_live(alerts):
 
 async def watch():
     alerts = Alerts()
+    alerts.resume_mail()
     if not ACCOUNT.exists():
         await watch_public(alerts)
         return
@@ -382,6 +622,12 @@ def main():
     logging.disable(logging.CRITICAL)
     if sys.argv[1:] == ["setup"]:
         setup()
+    elif sys.argv[1:] == ["setup-mail"]:
+        setup_mail()
+    elif sys.argv[1:] == ["timings"]:
+        show_timings()
+    elif sys.argv[1:] == ["test"]:
+        asyncio.run(Alerts().test())
     elif sys.argv[1:] == ["watch"]:
         asyncio.run(watch())
     elif sys.argv[1:] == ["check"]:
@@ -393,7 +639,7 @@ def main():
             [m for m, _, t in posts if matches(t)],
         )
     else:
-        sys.exit("Usage: hezu-surge-ios {setup|watch|check}")
+        sys.exit("Usage: hezu-surge-ios {setup|setup-mail|watch|check|timings|test}")
 
 
 if __name__ == "__main__":
@@ -401,5 +647,7 @@ if __name__ == "__main__":
         main()
     except (KeyboardInterrupt, EOFError):
         sys.exit("已退出配对。")
+    except subprocess.CalledProcessError as exc:
+        sys.exit(f"hezu-surge-ios: command failed ({exc.returncode})")
     except Exception as exc:  # noqa: BLE001 - never log RPC contents or secrets.
         sys.exit(f"hezu-surge-ios: {type(exc).__name__}")

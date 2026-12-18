@@ -1,5 +1,5 @@
-# KVM template only. The first Windows boot already created private state.
-# Do not define this file directly: carry over UUID, MAC, NVRAM and TPM (TODO.md).
+# KVM template only. No private state or automatic guest creation.
+# Supply per-instance UUID, MAC, NVRAM and TPM before defining a domain (TODO.md).
 { pkgs }:
 let
   firmware = pkgs.OVMFFull.fd;
