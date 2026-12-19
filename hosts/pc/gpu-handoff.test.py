@@ -85,6 +85,198 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaises(Refused):
             build(base, split=True, hyperv_vendor_trial=True)
 
+    def test_drop_reclaims_idle_model_then_checks_worker_is_gone(self):
+        reclaim = api["reclaim_idle_models"]
+        model = "qwen4-titan"
+
+        def snap(worker, state):
+            return {
+                "chat": {
+                    "worker": worker,
+                    "models": {model: state, "qwen4-atomic": "unloaded"},
+                }
+            }
+
+        calls = []
+
+        def unload(action, name):
+            calls.append((action, name))
+            return {"success": True}
+
+        for before, after, expected in (
+            (snap("idle", "loaded"), snap("unloaded", "unloaded"), None),
+            (snap("idle", "loaded"), snap("idle", "loaded"), "unload not verified"),
+            (snap("busy", "loaded"), None, "busy or transitioning"),
+            (snap("transition", "loading"), None, "busy or transitioning"),
+            (snap("unloaded", "unloaded"), None, None),
+        ):
+            calls.clear()
+            readings = iter((before, after))
+            with patch.dict(
+                reclaim.__globals__,
+                {
+                    "status": lambda readings=readings: next(readings),
+                    "check_model_locks": lambda _: None,
+                    "invoke_client": unload,
+                },
+            ):
+                if expected:
+                    with self.assertRaisesRegex(Refused, expected):
+                        reclaim()
+                else:
+                    reclaim()
+            self.assertEqual(calls, [("unload", model)] if after else [])
+
+    def test_performance_profile_is_temporary_and_reserves_first_physical_core(self):
+        base = XML.replace(
+            "<devices>",
+            '<memory unit="KiB">16777216</memory><currentMemory unit="KiB">16777216</currentMemory><vcpu placement="static">12</vcpu><cpu mode="host-passthrough"><topology sockets="1" cores="6" threads="2"/></cpu><devices>',
+        )
+        build = api["candidate"]
+        doc = ET.fromstring(
+            build(base, split=True, windows_control=True, performance=True)
+        )
+        api["verify_performance_xml"](doc)
+        self.assertEqual(doc.findtext("memory"), str(53 * 1024 * 1024))
+        self.assertEqual(
+            doc.find("cpu/topology").attrib,
+            {"sockets": "1", "cores": "7", "threads": "2"},
+        )
+        self.assertEqual(
+            [int(x.get("cpuset")) for x in doc.findall("cputune/vcpupin")],
+            [1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15],
+        )
+        self.assertEqual(ET.fromstring(build(base)).findtext("memory"), "16777216")
+        self.assertIsNone(ET.fromstring(build(base)).find("cputune"))
+        with self.assertRaises(Refused):
+            build(base, performance=True)
+
+    def test_arc_requires_actual_reclaim_and_restores_effective_auto_limit(self):
+        fn = api["restore_arc"]
+        gib = api["GIB"]
+        old = 61 * gib
+        writes = []
+        state = {
+            "c_min": 2 * gib,
+            "c_max": old,
+            "size": 40 * gib,
+            "available": 20 * gib,
+            "configured": 0,
+        }
+
+        class Limit:
+            def read_text(self):
+                return str(state["configured"])
+
+            def write_text(self, text):
+                value = int(text)
+                writes.append(value)
+                state["configured"] = value
+                if value:
+                    state["c_max"] = (
+                        value  # Runtime zero does not reset the effective cap.
+                    )
+
+        def reclaim(probe, _timeout, _message):
+            self.assertFalse(probe())
+            state.update(size=3 * gib, available=57 * gib)
+            self.assertTrue(probe())
+
+        with patch.dict(
+            fn.__globals__,
+            {
+                "ARC_LIMIT": Limit(),
+                "read_arc": lambda: state,
+                "mem_available": lambda: state["available"],
+                "wait_for": reclaim,
+                "assert_guest_stopped": lambda: None,
+            },
+        ):
+            plan = api["plan_arc"]()
+            api["apply_arc_budget"](plan)
+            self.assertTrue(api["arc_budget_ready"](plan))
+            fn(plan)
+            self.assertEqual(state["c_max"], old)
+            self.assertEqual(state["configured"], 0)
+        self.assertEqual(writes, [3 * gib, old, 0])
+
+    def test_arc_assistance_rechecks_until_operator_frees_enough_memory(self):
+        fn = api["apply_arc_budget"]
+        gib = api["GIB"]
+        state = {"available": 22 * gib}
+        answers = iter((50 * gib, 57 * gib))
+        calls = []
+
+        def prompt():
+            calls.append(state["available"] // gib)
+            state["available"] = next(answers)
+
+        def timeout(*_):
+            raise Refused("deadline")
+
+        from types import SimpleNamespace
+
+        with patch.dict(
+            fn.__globals__,
+            {
+                "ARC_LIMIT": SimpleNamespace(read_text=lambda: str(3 * gib)),
+                "read_arc": lambda: {"size": 2 * gib, "c_max": 3 * gib},
+                "mem_available": lambda: state["available"],
+                "wait_for": timeout,
+                "prompt_for_memory": prompt,
+            },
+        ):
+            fn({"configured": 3 * gib, "effective": 3 * gib}, assist=True)
+        self.assertEqual(calls, [22, 50])
+
+    def test_memory_prompt_eof_and_interrupt_cancel_without_retry(self):
+        fn = api["prompt_for_memory"]
+        from types import SimpleNamespace
+
+        for interrupt in (EOFError, KeyboardInterrupt):
+            with (
+                patch.dict(
+                    fn.__globals__,
+                    {
+                        "largest_user_processes": lambda _: [],
+                        "pwd": SimpleNamespace(
+                            getpwnam=lambda _: SimpleNamespace(pw_uid=1000)
+                        ),
+                    },
+                ),
+                patch("sys.stdin.isatty", return_value=True),
+                patch("builtins.input", side_effect=interrupt) as key,
+                self.assertRaisesRegex(Refused, "memory recovery cancelled"),
+            ):
+                fn()
+            key.assert_called_once()
+
+    def test_arc_restore_refuses_changed_policy_and_active_guest(self):
+        fn = api["restore_arc"]
+        gib = api["GIB"]
+        plan = {"configured": 0, "effective": 61 * gib}
+        with (
+            patch.dict(fn.__globals__, {"assert_guest_stopped": self.fail}),
+            self.assertRaises(AssertionError),
+        ):
+            fn(plan)
+        from types import SimpleNamespace
+
+        with (
+            patch.dict(
+                fn.__globals__,
+                {
+                    "assert_guest_stopped": lambda: None,
+                    "ARC_LIMIT": SimpleNamespace(
+                        read_text=lambda: str(9 * gib), write_text=self.fail
+                    ),
+                    "read_arc": lambda: {"c_max": 9 * gib},
+                },
+            ),
+            self.assertRaisesRegex(Refused, "ARC policy changed"),
+        ):
+            fn(plan)
+
     def test_host_socket_stays_open_while_guest_port_connects(self):
         import stat
         import struct

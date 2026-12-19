@@ -14,8 +14,8 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 ## `vpc` — RX 7800 XT 交接（仅 PC）
 
 - `vpc start` / `vpc stop`：虚拟 VGA 模式，Linux 保留 AMD 显卡和推理；Windows 不启动 Sunshine。
-- `vpc drop`：确认模型空闲、正常退出 Linux 图形会话，将 AMD 显卡和 HDMI 音频交给 Windows。来宾启动后，专用 VirtIO 控制任务先启用 AMD，再启动 Windows Sunshine。临时直通 XML 设置 Hyper-V vendor ID，使 Windows 枚举两个实体 HDMI；持久 VGA XML 不变。
-- `vpc get`：先让来宾停止 Sunshine、停用 AMD，再正常关机。检查真实 PCI 配置空间，分段解绑 VFIO、回绑原生驱动；恢复 Linux 的空载模型服务和省电设置。公共 CLI 无 `--force`；不回退到不安全的裸关机，也不强制断电。
+- `vpc drop`：先阻止新推理和生图；有活跃作业（包括模型切换或下载）就拒绝，不取消任务。若模型已加载但空闲，通过路由正常卸载并确认 worker 已退出；再把 ZFS ARC 有效上限临时收至最多 3 GiB，等待实际回收且 `MemAvailable` 至少 57 GiB。之后退出图形会话，并在解绑 PCI 和启动 Windows 前复查余量，留至少 4 GiB 启动余量。日志区分模型卸载前、卸载后和 ARC 回收后的可用内存；不杀其他应用、不清全局缓存。若自动回收仍不够，保持 Linux 桌面和 GPU 原样，在终端列出用户常驻内存最大的几个进程（RSS 仅供参考），让用户先保存并退出不需要的程序。按 Enter 反复复查；按 Ctrl-C 或断开终端取消，恢复 ARC 原策略并撤销交接门闩。只有达到门槛才继续；若此前已卸载空闲模型，仍可按需手动加载，不会自动抢显存。临时 XML 给 Windows 53 GiB、7 核 14 线程（逐一固定，宿主和 QEMU 模拟线程保留第 0 个物理核的两个线程），并设置用于实体 HDMI 枚举的 Hyper-V vendor ID。来宾任务启用 AMD 后启动 Windows Sunshine；持久 VGA XML、系统盘和数据盘不变。
+- `vpc get`：先让来宾停止 Sunshine、停用 AMD，再正常关机。确认来宾已退出才恢复交接前的 ARC 调优值及有效上限；检查真实 PCI 配置空间，分段解绑 VFIO、回绑原生驱动，恢复 Linux 空载模型服务和省电设置。公共 CLI 无 `--force`；不回退到不安全的裸关机，也不强制断电。
 - `vpc status [--json]` 只读。短期 tailnet noVNC `:8443` 在 Windows 运行时可用，关机后撤销；模型路由 `:443` 独立保留。Windows Sunshine 与 Moonlight 使用来宾自己的尾网地址。
 
 **使用 `vpc drop` / `vpc get` 前，必须先在 Windows 来宾内安装 `KekeVPC` 守护任务。** PC 上 `git pull`、`nixos-rebuild switch` 不会替你安装 Windows 组件。新装或重装 Windows 时，按[一次性安装说明](./WINDOWS-GPU-SHUTDOWN.md)确认 VirtIO 串口驱动和官方 `SunshineService`（LocalSystem、Manual、Stopped），再以管理员身份运行 [`windows-vpc-install.ps1`](./windows-vpc-install.ps1)。安装器使用同目录中的 [`windows-vpc-agent.ps1`](./windows-vpc-agent.ps1) 和 [`windows-gpu-prepare.ps1`](./windows-gpu-prepare.ps1)，注册随 Windows 开机运行的 SYSTEM 任务。没有守护任务或收不到它的确认时，**不要使用直通流程**；仅需虚拟 VGA 的 `vpc start` / `vpc stop` 不依赖该任务。

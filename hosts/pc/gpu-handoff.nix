@@ -14,7 +14,15 @@ let
       "#!${pkgs.python3}/bin/python3 -ISB\n"
       +
         builtins.replaceStrings
-          [ "@gate@" "@status@" "@consoleHost@" "@splitPci@" "@windowsControl@" "@windowsHypervVendorTrial@" ]
+          [
+            "@gate@"
+            "@status@"
+            "@consoleHost@"
+            "@splitPci@"
+            "@windowsControl@"
+            "@windowsHypervVendorTrial@"
+            "@windowsPerformance@"
+          ]
           [
             gate
             (lib.getExe' config.system.build.pcGpuStatus "gpu-status")
@@ -22,6 +30,7 @@ let
             (if config.my.pc.gpuHandoff.splitPciTrial then "yes" else "no")
             (if config.my.pc.gpuHandoff.windowsControl then "yes" else "no")
             (if config.my.pc.gpuHandoff.windowsHypervVendorTrial then "yes" else "no")
+            (if config.my.pc.gpuHandoff.windowsPerformance then "yes" else "no")
           ]
           (builtins.readFile ./gpu-handoff.py);
     checkPhase = ''
@@ -65,9 +74,17 @@ let
           if [[ ! -t 0 ]] || ! [[ $# -eq 1 || ( $# -eq 2 && ( ( $1 == get && ( $2 == --headless ${lib.optionalString config.my.pc.gpuHandoff.splitPciTrial "|| $2 == --park || $2 == --unprobe"} ) ) ${lib.optionalString config.my.pc.gpuHandoff.splitPciTrial "|| ( $1 == drop && $2 == --detach-only )"} ) ) ]]; then
             help >&2; exit 2
           fi
+          io=(--pipe --property=RuntimeMaxSec=480)
+          # Drop may wait for the operator before exiting the desktop. A PTY
+          # delivers Ctrl-C and terminal hangup to the waiting controller.
+          if [[ $1 == drop && $# -eq 1 ]] && ${
+            if config.my.pc.gpuHandoff.windowsPerformance then "true" else "false"
+          }; then
+            io=(--pty)
+          fi
           exec /run/wrappers/bin/sudo -- ${lib.getExe' pkgs.systemd "systemd-run"} \
-            --unit=pc-vpc-"$1" --wait --pipe --collect \
-            --property=Type=exec --property=RuntimeMaxSec=360 --property=LimitCORE=0 \
+            --unit=pc-vpc-"$1" --wait "''${io[@]}" --collect \
+            --property=Type=exec --property=LimitCORE=0 \
             -- ${lib.getExe' controller "pc-gpu-handoff-controller"} "$@"
           ;;
         *) help >&2; exit 2 ;;
@@ -81,6 +98,7 @@ in
     enable = lib.mkEnableOption "attended PC GPU handoff commands";
     windowsControl = lib.mkEnableOption "the dedicated Windows GPU/Sunshine control channel under attended testing";
     windowsHypervVendorTrial = lib.mkEnableOption "a temporary Windows Hyper-V vendor ID for AMD physical display detection testing";
+    windowsPerformance = lib.mkEnableOption "the PC-only 14-vCPU, 53-GiB GPU passthrough and transactional ZFS ARC budget";
     splitPciTrial = lib.mkEnableOption ''
       the PC-only trial that separates guest shutdown from native PCI reattach
     '';
@@ -96,6 +114,10 @@ in
     (lib.mkIf config.my.pc.gpuHandoff.enable {
       environment.systemPackages = [ config.system.build.pcGpuHandoffCommands ];
       assertions = [
+        {
+          assertion = !config.my.pc.gpuHandoff.windowsPerformance || config.my.pc.gpuHandoff.windowsControl;
+          message = "PC Windows performance profile requires controlled guest shutdown";
+        }
         {
           assertion = !config.my.pc.gpuHandoff.windowsControl || config.my.pc.gpuHandoff.splitPciTrial;
           message = "PC Windows GPU control requires split PCI return";

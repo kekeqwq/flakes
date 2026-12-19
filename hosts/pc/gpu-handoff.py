@@ -26,6 +26,15 @@ STATUS = Path("@status@")
 SPLIT_PCI = {"yes": True}.get("@splitPci@", False)
 WINDOWS_CONTROL = {"yes": True}.get("@windowsControl@", False)
 WINDOWS_HYPERV_VENDOR_TRIAL = {"yes": True}.get("@windowsHypervVendorTrial@", False)
+WINDOWS_PERFORMANCE = {"yes": True}.get("@windowsPerformance@", False)
+GIB = 1024**3
+WINDOWS_MEMORY_GIB = 53
+WINDOWS_ARC_LIMIT = 3 * GIB
+WINDOWS_MIN_AVAILABLE = (WINDOWS_MEMORY_GIB + 4) * GIB
+WINDOWS_CPUS = tuple(cpu for core in range(1, 8) for cpu in (core, core + 8))
+ARC_LIMIT = Path("/sys/module/zfs/parameters/zfs_arc_max")
+ARC_STATS = Path("/proc/spl/kstat/zfs/arcstats")
+MEMINFO = Path("/proc/meminfo")
 CONTROL_NAME = "org.keke.vpc.control.1"
 CONTROL_SOCKET = Path("/run/pc-win-control/control.sock")
 RUNTIME = Path("/run/user/1000")
@@ -668,7 +677,280 @@ def client(action, model):
         conn.close()
 
 
-def candidate(xml, *, split=False, windows_control=False, hyperv_vendor_trial=False):
+def prepare_performance_xml(doc):
+    memory, current, vcpu = (
+        doc.find(tag) for tag in ("memory", "currentMemory", "vcpu")
+    )
+    cpu = doc.find("cpu")
+    topology = cpu.find("topology") if cpu is not None else None
+    require(
+        memory is not None
+        and current is not None
+        and vcpu is not None
+        and cpu is not None
+        and cpu.get("mode") == "host-passthrough"
+        and topology is not None
+        and all(
+            doc.find(tag) is None
+            for tag in (
+                "cputune",
+                "vcpus",
+                "memoryBacking",
+                "maxMemory",
+                "memtune",
+                "numatune",
+            )
+        ),
+        "unexpected persistent CPU or memory layout for performance profile",
+    )
+    require(
+        vcpu.get("current") is None
+        and topology.get("sockets") == "1"
+        and topology.get("threads") == "2"
+        and all(topology.get(k, "1") == "1" for k in ("dies", "clusters")),
+        "unexpected persistent guest topology",
+    )
+    for node in (memory, current):
+        node.set("unit", "KiB")
+        node.text = str(WINDOWS_MEMORY_GIB * GIB // 1024)
+    vcpu.text = str(len(WINDOWS_CPUS))
+    topology.set("cores", str(len(WINDOWS_CPUS) // 2))
+    tuning = ET.Element("cputune")
+    doc.insert(list(doc).index(vcpu) + 1, tuning)
+    for i, cpu_id in enumerate(WINDOWS_CPUS):
+        ET.SubElement(tuning, "vcpupin", vcpu=str(i), cpuset=str(cpu_id))
+    ET.SubElement(tuning, "emulatorpin", cpuset="0,8")
+
+
+def verify_performance_xml(doc):
+    memory = str(WINDOWS_MEMORY_GIB * GIB // 1024)
+    require(
+        all(
+            doc.find(tag) is not None
+            and doc.find(tag).get("unit") == "KiB"
+            and doc.findtext(tag) == memory
+            for tag in ("memory", "currentMemory")
+        )
+        and doc.findtext("vcpu") == str(len(WINDOWS_CPUS)),
+        "runtime guest CPU or memory budget mismatch",
+    )
+    require(
+        [(x.get("vcpu"), x.get("cpuset")) for x in doc.findall("cputune/vcpupin")]
+        == [(str(i), str(cpu_id)) for i, cpu_id in enumerate(WINDOWS_CPUS)]
+        and doc.find("cputune/emulatorpin") is not None
+        and doc.find("cputune/emulatorpin").get("cpuset") == "0,8",
+        "runtime guest CPU pinning mismatch",
+    )
+
+
+def verify_performance_host(cpu_sys=Path("/sys/devices/system/cpu")):
+    require(
+        (cpu_sys / "online").read_text().strip() == "0-15",
+        "Windows performance profile requires all 16 host threads online",
+    )
+    for i in range(8):
+        expected = f"{i},{i + 8}"
+        for t in (i, i + 8):
+            actual = (
+                (cpu_sys / f"cpu{t}/topology/thread_siblings_list").read_text().strip()
+            )
+            require(
+                actual == expected,
+                "unexpected host SMT pairing; refusing guest CPU pinning",
+            )
+
+
+def read_arc():
+    values = {
+        p[0]: int(p[2])
+        for ln in ARC_STATS.read_text().splitlines()
+        if len(p := ln.split()) == 3 and p[0] in ("size", "c_min", "c_max")
+    }
+    require(values.keys() == {"size", "c_min", "c_max"}, "missing OpenZFS ARC counters")
+    return values
+
+
+def mem_available():
+    values = [
+        ln.split()
+        for ln in MEMINFO.read_text().splitlines()
+        if ln.startswith("MemAvailable:")
+    ]
+    require(
+        len(values) == 1 and len(values[0]) == 3 and values[0][2] == "kB",
+        "unverified Linux MemAvailable",
+    )
+    return int(values[0][1]) * 1024
+
+
+def plan_arc():
+    arc = read_arc()
+    configured = int(ARC_LIMIT.read_text())
+    require(
+        0 < arc["c_min"] < WINDOWS_ARC_LIMIT
+        and arc["c_min"] < arc["c_max"]
+        and configured in (0, arc["c_max"]),
+        "unsupported ARC min/max policy for this profile",
+    )
+    return {"configured": configured, "effective": arc["c_max"]}
+
+
+def arc_budget_ready(plan):
+    state = read_arc()
+    limit = min(plan["effective"], WINDOWS_ARC_LIMIT)
+    return (
+        state["c_max"] == limit
+        and state["size"] <= limit + GIB // 2
+        and mem_available() >= WINDOWS_MIN_AVAILABLE
+    )
+
+
+def largest_user_processes(uid, *, proc=Path("/proc"), count=5):
+    rows = []
+    for path in proc.iterdir():
+        if not path.name.isascii() or not path.name.isdecimal():
+            continue
+        try:
+            data = dict(
+                line.split(":", 1)
+                for line in (path / "status").read_text(errors="replace").splitlines()
+                if ":" in line
+            )
+            if int(data["Uid"].split()[0]) != uid:
+                continue
+            rss = int(data["VmRSS"].split()[0]) * 1024
+            if rss >= GIB // 4:
+                name = re.sub(r"[^ -~]", "?", data["Name"].strip())[:80]
+                rows.append((rss, int(path.name), name))
+        except (OSError, ValueError, KeyError, IndexError):
+            continue  # Processes may disappear while enumerating.
+    return sorted(rows, reverse=True)[:count]
+
+
+def prompt_for_memory():
+    require(
+        sys.stdin.isatty(), "no interactive terminal for memory recovery; no PCI change"
+    )
+    print(
+        "Save your work and close unused applications yourself. vpc will not kill them.",
+        flush=True,
+    )
+    rows = largest_user_processes(pwd.getpwnam("keke").pw_uid)
+    if rows:
+        print(
+            "Largest user processes by RSS (shared memory can be counted more than once):",
+            flush=True,
+        )
+        for rss, pid, name in rows:
+            print(f"  {rss / GIB:6.2f} GiB  PID {pid:<8d} {name}", flush=True)
+    else:
+        print(
+            "No large process owned by keke was found; other users and kernel memory are not listed.",
+            flush=True,
+        )
+    while True:
+        try:
+            if (
+                input("Press Enter to recheck free memory, or Ctrl-C to cancel drop: ")
+                == ""
+            ):
+                return
+        except (EOFError, KeyboardInterrupt) as exc:
+            raise Refused("memory recovery cancelled; no PCI change") from exc
+
+
+@contextlib.contextmanager
+def cancel_memory_on_disconnect():
+    def cancel(_sig, _frame):
+        raise Refused("memory recovery cancelled; no PCI change")
+
+    handlers = {
+        sig: signal.signal(sig, cancel)
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)
+    }
+    try:
+        yield
+    finally:
+        for sig, old in handlers.items():
+            signal.signal(sig, old)
+
+
+def apply_arc_budget(plan, *, assist=False):
+    state = read_arc()
+    limit = min(plan["effective"], WINDOWS_ARC_LIMIT)
+    require(
+        state["c_max"] == plan["effective"]
+        and int(ARC_LIMIT.read_text()) == plan["configured"],
+        "ARC policy changed since preflight",
+    )
+    if state["c_max"] != limit:
+        ARC_LIMIT.write_text(f"{limit}\n")
+    require(
+        read_arc()["c_max"] == limit, "OpenZFS did not accept the Windows ARC budget"
+    )
+    print(
+        f"Waiting for ARC reclaim and at least {WINDOWS_MIN_AVAILABLE // GIB} GiB MemAvailable before touching the desktop.",
+        flush=True,
+    )
+    try:
+        wait_for(
+            lambda: arc_budget_ready(plan),
+            55,
+            "ARC reclaim or host RAM headroom not sufficient",
+        )
+        return
+    except Refused:
+        if not assist:
+            raise Refused(
+                f"ARC reclaim or host RAM headroom not sufficient (ARC {read_arc()['size'] / GIB:.2f} GiB, MemAvailable {mem_available() / GIB:.2f} GiB); no PCI change"
+            ) from None
+    while not arc_budget_ready(plan):
+        arc = read_arc()
+        require(arc["c_max"] == limit, "ARC limit changed while waiting; no PCI change")
+        print(
+            f"Host is still in Linux: ARC {arc['size'] / GIB:.2f} GiB, MemAvailable {mem_available() / GIB:.2f} / {WINDOWS_MIN_AVAILABLE / GIB:.0f} GiB required.",
+            flush=True,
+        )
+        prompt_for_memory()
+
+
+def restore_arc(plan):
+    if plan is None:
+        return
+    # Zero requests the automatic policy at module load, but at runtime it
+    # does not restore the effective cap. Restore that cap first, then zero.
+    assert_guest_stopped()
+    configured, effective = plan["configured"], plan["effective"]
+    held = min(effective, WINDOWS_ARC_LIMIT)
+    require(
+        configured in (0, effective)
+        and int(ARC_LIMIT.read_text()) in (configured, held, effective)
+        and read_arc()["c_max"] in (held, effective),
+        "ARC policy changed outside this handoff; inspect before restoring",
+    )
+    if read_arc()["c_max"] != effective:
+        ARC_LIMIT.write_text(f"{effective}\n")
+        require(
+            read_arc()["c_max"] == effective,
+            "failed to restore the original effective ARC limit",
+        )
+    if int(ARC_LIMIT.read_text()) != configured:
+        ARC_LIMIT.write_text(f"{configured}\n")
+    require(
+        int(ARC_LIMIT.read_text()) == configured and read_arc()["c_max"] == effective,
+        "original ARC policy not verified",
+    )
+    print("Original ZFS ARC policy restored.", flush=True)
+
+
+def candidate(
+    xml,
+    *,
+    split=False,
+    windows_control=False,
+    hyperv_vendor_trial=False,
+    performance=False,
+):
     doc = ET.fromstring(xml)
     dev = doc.find("devices")
     require(
@@ -752,6 +1034,12 @@ def candidate(xml, *, split=False, windows_control=False, hyperv_vendor_trial=Fa
         )
         if fn == 0:
             addr.set("multifunction", "on")
+    if performance:
+        require(
+            windows_control and split,
+            "performance profile requires the controlled split handoff",
+        )
+        prepare_performance_xml(doc)
     if hyperv_vendor_trial:
         hyperv = doc.find("features/hyperv")
         require(
@@ -873,7 +1161,7 @@ def vm_state():
     return virsh("domstate", GUEST, readonly=True).decode().strip()
 
 
-def verify_runtime_xml(base, *, split):
+def verify_runtime_xml(base, *, split, performance=False):
     require(
         virsh("dumpxml", "--inactive", GUEST, readonly=True) == base,
         "persistent definition changed",
@@ -904,11 +1192,13 @@ def verify_runtime_xml(base, *, split):
         "wrong PCI functions",
     )
     require(set(drivers().values()) == {"vfio-pci"}, "device not bound to VFIO")
+    if performance:
+        verify_performance_xml(active)
 
 
-def verify_running(base, *, expected_state="paused", split=False):
+def verify_running(base, *, expected_state="paused", split=False, performance=False):
     require(vm_state() == expected_state, f"VM is not {expected_state}")
-    verify_runtime_xml(base, split=split)
+    verify_runtime_xml(base, split=split, performance=performance)
     vnc = Path("/run/pc-win-console/vnc.sock")
     s = vnc.lstat()
     qemu_uid = pwd.getpwnam("qemu-libvirtd").pw_uid
@@ -1192,6 +1482,40 @@ def check_model_locks(snapshot):
         )
 
 
+def reclaim_idle_models():
+    snap = status()
+    check_model_locks(snap)
+    chat = snap["chat"]
+    require(
+        chat and chat["worker"] in ("idle", "unloaded"),
+        "model busy or transitioning; no inference job was cancelled",
+    )
+    models = chat["models"]
+    loaded = [model for model, state in models.items() if state == "loaded"]
+    require(
+        len(loaded) <= 1
+        and (chat["worker"] == "idle") == bool(loaded)
+        and all(state in ("loaded", "unloaded") for state in models.values()),
+        "unexpected model state; nothing was unloaded",
+    )
+    if not loaded:
+        return
+    model = loaded[0]
+    print(f"Unloading idle model {model} before reclaiming host memory.", flush=True)
+    # The router also verifies idle under its own lock before unloading.
+    require(
+        invoke_client("unload", model) == {"success": True}, "idle model unload failed"
+    )
+    result = status()["chat"]
+    require(
+        result
+        and result["worker"] == "unloaded"
+        and result["models"] == dict.fromkeys(models, "unloaded"),
+        "model unload not verified; no PCI change",
+    )
+    print(f"Idle model {model} unloaded; router has no model worker.", flush=True)
+
+
 def drop(*, force=False, detach_only=False):
     require(
         not force_pending().exists(),
@@ -1231,11 +1555,15 @@ def drop(*, force=False, detach_only=False):
         assert_desktop_kernel_progress(endpoint[1])
     base = virsh("dumpxml", "--inactive", GUEST, readonly=True)
     windows_control = WINDOWS_CONTROL and not detach_only
+    performance = WINDOWS_PERFORMANCE and windows_control
+    if performance:
+        verify_performance_host()
     xml = candidate(
         base,
         split=SPLIT_PCI,
         windows_control=windows_control,
         hyperv_vendor_trial=windows_control and WINDOWS_HYPERV_VENDOR_TRIAL,
+        performance=performance,
     )
     marker = {
         "uuid": ET.fromstring(base).findtext("uuid"),
@@ -1245,6 +1573,7 @@ def drop(*, force=False, detach_only=False):
     committed = False
     quit_attempted = False
     pm_started = False
+    arc_started = False
     if retained:
         saved = json.loads(GATE.read_text())
         require(saved["uuid"] == marker["uuid"], "guest identity changed")
@@ -1252,10 +1581,15 @@ def drop(*, force=False, detach_only=False):
         marker["bridge_pm"] = saved["bridge_pm"]
         if SPLIT_PCI:
             marker["d3cold"] = saved["d3cold"]
+        require(("host_arc" in saved) == performance, "handoff memory profile changed")
+        if performance:
+            marker["host_arc"] = saved["host_arc"]
     else:
         marker["bridge_pm"] = bridge_power_plan(gpu_bridge_controls())
         if SPLIT_PCI:
             marker["d3cold"] = d3cold_plan()
+        if performance:
+            marker["host_arc"] = plan_arc()
         fd = os.open(GATE, os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as f:
             json.dump(marker, f)
@@ -1265,18 +1599,24 @@ def drop(*, force=False, detach_only=False):
                 invoke_client("health").get("gpu_handoff_blocked") is True,
                 "router fence did not close",
             )
-            snap = status()
-            check_model_locks(snap)
-            require(
-                snap["chat"] and snap["chat"]["worker"] in ("idle", "unloaded"),
-                "model busy or transitioning",
-            )
-            for model, state in snap["chat"]["models"].items():
-                if state == "loaded":
-                    require(
-                        invoke_client("unload", model) == {"success": True},
-                        "model unload failed",
-                    )
+            if performance:
+                print(
+                    f"Before model reclaim: MemAvailable {mem_available() / GIB:.2f} GiB.",
+                    flush=True,
+                )
+            reclaim_idle_models()
+            if performance:
+                print(
+                    f"After model reclaim: MemAvailable {mem_available() / GIB:.2f} GiB.",
+                    flush=True,
+                )
+                arc_started = True
+                with cancel_memory_on_disconnect():
+                    apply_arc_budget(marker["host_arc"], assist=True)
+                print(
+                    f"After ARC reclaim: ARC {read_arc()['size'] / GIB:.2f} GiB, MemAvailable {mem_available() / GIB:.2f} GiB.",
+                    flush=True,
+                )
             pm_started = True
             apply_bridge_power(marker["bridge_pm"], hold=True)
             if SPLIT_PCI:
@@ -1302,6 +1642,11 @@ def drop(*, force=False, detach_only=False):
                 "device or guest changed",
             )
             assert_bridge_power_held(marker["bridge_pm"])
+            if performance:
+                require(
+                    arc_budget_ready(marker["host_arc"]),
+                    "host memory headroom fell after desktop exit; no PCI change",
+                )
             if SPLIT_PCI:
                 print("Checking PCI config before native detach.", flush=True)
                 verify_gpu_config()
@@ -1320,6 +1665,15 @@ def drop(*, force=False, detach_only=False):
                         flush=True,
                     )
                     return
+            if performance:
+                require(
+                    arc_budget_ready(marker["host_arc"]),
+                    "host memory headroom fell before guest creation; no guest start",
+                )
+                print(
+                    f"Windows performance profile: {len(WINDOWS_CPUS)} pinned vCPUs, {WINDOWS_MEMORY_GIB} GiB RAM; host ARC limited.",
+                    flush=True,
+                )
             print(
                 "Device inventory clear; starting the guest paused for PCI verification.",
                 flush=True,
@@ -1332,7 +1686,10 @@ def drop(*, force=False, detach_only=False):
                 submit_attach(fd, mode="force" if force else "normal", timeout=80)
             finally:
                 os.close(fd)
-            verify_running(base, split=SPLIT_PCI)
+            if performance:
+                verify_running(base, split=SPLIT_PCI, performance=True)
+            else:
+                verify_running(base, split=SPLIT_PCI)
             virsh("resume", GUEST)
             committed = True
             force_pending().unlink()
@@ -1353,6 +1710,8 @@ def drop(*, force=False, detach_only=False):
         if not committed and not force_pending().exists():
             try:
                 if vm_state() == "shut off" and is_native():
+                    if arc_started:
+                        restore_arc(marker["host_arc"])
                     if quit_attempted:
                         restore_linux(marker["bridge_pm"], d3cold=marker.get("d3cold"))
                     elif not retained:
@@ -1648,6 +2007,8 @@ def get_gpu(*, force=False, park=False, unprobe=False):
         )
     else:
         shutdown_guest(state)
+    if "host_arc" in marker:
+        restore_arc(marker["host_arc"])
     if split:
         console_stop()
         if (
