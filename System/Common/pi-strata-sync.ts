@@ -1,4 +1,4 @@
-// Compiled alongside Pi's built-in llama.cpp extension. The router, not a
+// Compiled alongside Pi's built-in router client. The PC, not a
 // settings file shared between machines, owns the single worker selection.
 import type { AuthResult } from "@earendil-works/pi-ai";
 import type {
@@ -8,14 +8,18 @@ import type {
 import type { ModelRuntime } from "../../core/model-runtime.ts";
 import type { LlamaModelsResponse } from "./client.ts";
 
-const provider = "llama.cpp";
+const provider = "strata";
 const origin = "https://pc.tail5e192.ts.net";
 const urls = new Set([origin, `${origin}/`, `${origin}/v1`, `${origin}/v1/`]);
+
+export function isPcRouter(serverUrl: string) {
+  return urls.has(serverUrl);
+}
 
 function pcAuth(result?: AuthResult) {
   return (
     urls.has(result?.auth.baseUrl ?? "") &&
-    urls.has(result?.env?.LLAMA_BASE_URL ?? origin)
+    urls.has(result?.env?.STRATA_BASE_URL ?? origin)
   );
 }
 
@@ -30,17 +34,19 @@ export async function pcStartup(
   runtime: ModelRuntime,
   requestedProvider: string | undefined,
 ) {
+  // Old session entries and settings are immutable inputs, not files to edit.
+  // Follow the live PC worker under its new ID, or leave the session unselected.
+  const legacy = requestedProvider === "llama.cpp";
   if (
     requestedProvider
-      ? requestedProvider !== provider
+      ? !legacy && requestedProvider !== provider
       : runtime.getAvailableSnapshot().some((model) => !pcModel(model))
   )
     return;
-  if (
-    !runtime.hasConfiguredAuth(provider) ||
-    !pcAuth(await runtime.getAuth(provider))
-  )
-    return;
+  if (!runtime.hasConfiguredAuth(provider))
+    return requestedProvider ? { model: undefined } : undefined;
+  if (!pcAuth(await runtime.getAuth(provider)))
+    return legacy ? { model: undefined } : undefined;
   if (process.env.PI_OFFLINE === undefined) {
     const result = await runtime.refresh({
       providers: [provider],
@@ -62,7 +68,7 @@ export function installPcSync(pi: ExtensionAPI) {
   function show(ctx: ExtensionContext, message?: string) {
     if (message === status) return;
     status = message;
-    ctx.ui.setStatus("pc-llama", message);
+    ctx.ui.setStatus("pc-strata", message);
   }
 
   async function follow(ctx: ExtensionContext, session: AbortSignal) {
@@ -95,7 +101,7 @@ export function installPcSync(pi: ExtensionAPI) {
       if (!idle()) return;
       if (data.some((m) => m.status.value === "loading"))
         return show(ctx, "PC: loading…");
-      if (loaded.length > 1) return show(ctx, "PC: multiple models · /llama");
+      if (loaded.length > 1) return show(ctx, "PC: multiple models · /strata");
       const id = loaded[0]?.id;
       // Refresh only on catalog changes: Pi gets the context, image and
       // thinking capabilities from /models and /props, and owns its cache.
@@ -109,7 +115,7 @@ export function installPcSync(pi: ExtensionAPI) {
         if (result.aborted || result.errors.has(provider))
           throw new Error("Catalog unavailable");
       }
-      if (!id) return show(ctx, "PC: stopped · /llama");
+      if (!id) return show(ctx, "PC: stopped · /strata");
       const model = registry.find(provider, id);
       if (!model || !pcModel(model)) return show(ctx, "PC: refreshing…");
       if (
@@ -123,7 +129,7 @@ export function installPcSync(pi: ExtensionAPI) {
         throw new Error("Cannot select PC model");
       if (!session.aborted) ctx.ui.notify(`PC: ${id}`, "info");
     } catch {
-      if (idle()) show(ctx, "PC: sync unavailable · /llama");
+      if (idle()) show(ctx, "PC: sync unavailable · /strata");
     }
   }
 

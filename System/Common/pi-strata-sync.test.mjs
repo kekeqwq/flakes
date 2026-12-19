@@ -1,4 +1,4 @@
-// Exercise two independent Pi runtimes and the real /llama handler. The only
+// Exercise two independent Pi runtimes and the real /strata handler. The only
 // router is this in-memory fixture, including during the package install check.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -7,11 +7,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const origin = "https://pc.tail5e192.ts.net";
-const root = await mkdtemp(join(tmpdir(), "pi-llama-"));
+const root = await mkdtemp(join(tmpdir(), "pi-strata-"));
 const dist = pathToFileURL(join(process.argv[2], "dist/core/")).href;
-const provider = "llama.cpp";
-const titan = "qwen4-titan";
-const atomic = "qwen4-atomic";
+const provider = "strata";
+const titan = "unsloth/Qwen4";
+const atomic = "AtomicChat-Qwen4";
 const writes = [];
 const errors = [];
 const sessions = [];
@@ -31,7 +31,7 @@ globalThis.fetch = async (url, options = {}) => {
       await onPoll?.(options.signal);
     }
     return Response.json({
-      data: [titan, atomic, "future"].map((id) => ({
+      data: [titan, atomic].map((id) => ({
         id,
         source: "preset",
         meta: { n_ctx: 219000 },
@@ -67,12 +67,19 @@ const { createAgentSessionServices, createAgentSessionFromServices } =
   await import(dist + "agent-session-services.js");
 const { SessionManager } = await import(dist + "session-manager.js");
 const { builtInExtensions } = await import(dist + "../extensions/index.js");
-async function open({ cloud, resume, url = origin, mode = "tui", reuse } = {}) {
+async function open({
+  cloud,
+  resume,
+  legacy,
+  url = origin,
+  mode = "tui",
+  reuse,
+} = {}) {
   const agentDir = reuse ?? (await mkdtemp(join(root, "agent-")));
   await writeFile(
     join(agentDir, "auth.json"),
     JSON.stringify({
-      [provider]: { type: "api_key", env: { LLAMA_BASE_URL: url } },
+      [provider]: { type: "api_key", env: { STRATA_BASE_URL: url } },
       ...(cloud && { openai: { type: "api_key", key: "test-only" } }),
     }),
   );
@@ -82,12 +89,12 @@ async function open({ cloud, resume, url = origin, mode = "tui", reuse } = {}) {
     resourceLoaderOptions: {
       extensionFactories: builtInExtensions,
       noExtensions: true,
-      additionalExtensionPaths: ["builtin:llama.cpp"],
+      additionalExtensionPaths: ["builtin:strata"],
     },
   });
   const sessionManager = SessionManager.inMemory(root);
   if (resume) {
-    sessionManager.appendModelChange(provider, resume);
+    sessionManager.appendModelChange(legacy ? "llama.cpp" : provider, resume);
     sessionManager.appendMessage({
       role: "user",
       content: "private",
@@ -123,14 +130,18 @@ async function open({ cloud, resume, url = origin, mode = "tui", reuse } = {}) {
             target = undefined;
             return model ? { type: "model", model } : { type: "close" };
           };
-          view.select = async (_, choices) => choices[0]; // Unload all and load
+          view.select = async (_, choices) => {
+            assert.deepEqual(choices, ["Unload all and load", "Cancel"]);
+            return choices[0];
+          };
           view.progress = () => new Promise(() => {});
           view.updateProgress = () => {};
         }),
     },
   });
   const runner = session.extensionRunner;
-  assert.ok(runner.getCommand("llama"));
+  assert.ok(runner.getCommand("strata"));
+  assert.ok(!runner.getCommand("llama"));
   return {
     agentDir,
     session,
@@ -140,7 +151,7 @@ async function open({ cloud, resume, url = origin, mode = "tui", reuse } = {}) {
     input: () => runner.emitInput("private", undefined, "interactive"),
     async select(id) {
       target = id;
-      await session.prompt(id ? "/llama" : "/llama stop");
+      await session.prompt(id ? "/strata" : "/strata stop");
       assert.deepEqual(errors, []);
       assert.equal(loaded, id);
       if (id) assert.equal(session.model.id, id);
@@ -149,9 +160,53 @@ async function open({ cloud, resume, url = origin, mode = "tui", reuse } = {}) {
 }
 
 try {
+  const { initTheme } = await import(
+    dist + "../modes/interactive/theme/theme.js"
+  );
+  const { showLlamaUi } = await import(dist + "../extensions/llama/ui.js");
+  initTheme("dark");
+  const menus = [];
+  await showLlamaUi(
+    {
+      ui: {
+        custom: (create) =>
+          new Promise((done) => {
+            create(
+              { requestRender() {} },
+              { fg: (_, s) => s, bold: (s) => s },
+              {},
+              done,
+            );
+          }),
+        notify: (error) => errors.push(error),
+      },
+    },
+    async (ui) => {
+      const rows = [
+        { id: titan, owned_by: "strata", status: { value: "loaded" } },
+        { id: atomic, owned_by: "strata", status: { value: "unloaded" } },
+      ];
+      for (const url of [origin, origin + ".example.org"]) {
+        const choice = ui.showModels(url, rows);
+        menus.push(ui.render(115).join("\n"));
+        ui.handleInput("\x1b");
+        await choice;
+      }
+    },
+  );
+  assert.deepEqual(errors, []);
+  assert.match(menus[0], /Strata HIP/);
+  assert.match(menus[0], /unsloth\/Qwen4/);
+  assert.match(menus[0], /AtomicChat-Qwen4/);
+  assert.doesNotMatch(menus[0], /llama\.cpp/);
+  assert.doesNotMatch(menus[0], /Download model/);
+  assert.match(menus[1], /Download model/);
+  assert.doesNotMatch(menus[1], /Strata HIP/);
+
   const pc = await open();
   const mba = await open();
   for (const { session } of [pc, mba]) {
+    assert.equal(session.model?.provider, provider);
     assert.equal(session.model?.id, titan);
     assert.equal(session.model.contextWindow, 219000);
     assert.equal(session.model.reasoning, true);
@@ -186,13 +241,17 @@ try {
   const resumed = await open({ cloud: true, resume: atomic });
   assert.equal(cold.session.model.provider, "unknown");
   assert.equal(resumed.session.model.provider, "unknown"); // no cloud fallback
-  loaded = "future";
+  const old = await open({ cloud: true, resume: "qwen4-atomic", legacy: true });
+  assert.equal(old.session.model.provider, "unknown");
+  loaded = titan;
   loading = true;
   await cold.input();
   assert.equal(cold.session.model.provider, "unknown");
   assert.match(cold.status, /loading/);
   loading = false;
-  await Promise.all([cold.input(), resumed.input()]);
+  await Promise.all([cold.input(), resumed.input(), old.input()]);
+  assert.equal(old.session.model.provider, provider);
+  assert.equal(old.session.model.id, titan);
   assert.equal(cold.session.model.id, loaded);
   assert.equal(resumed.session.model.id, loaded);
 
@@ -250,7 +309,7 @@ try {
   assert.equal(writes.length, 5);
   assert.deepEqual(errors, []);
   console.log(
-    "Pi /llama: two clients, cold discovery, both directions, stop, interrupted sync and cloud isolation passed",
+    "Pi /strata: two clients, cold discovery, both directions, stop, interrupted sync and cloud isolation passed",
   );
 } finally {
   for (const session of sessions) {

@@ -32,7 +32,7 @@ let
             (if config.my.pc.gpuHandoff.windowsHypervVendorTrial then "yes" else "no")
             (if config.my.pc.gpuHandoff.windowsPerformance then "yes" else "no")
           ]
-          (builtins.readFile ./gpu-handoff.py);
+          (import ./model-script.nix ./gpu-handoff.py);
     checkPhase = ''
       ${pkgs.python3}/bin/python3 -ISB ${./gpu-handoff.test.py} "$target"
     '';

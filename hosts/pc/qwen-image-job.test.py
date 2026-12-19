@@ -13,7 +13,7 @@ spec.loader.exec_module(worker)
 
 
 class SwitchTests(unittest.TestCase):
-    def run_job(self, state, busy=False, broken=False, disconnected=False, blocked=False):
+    def run_job(self, state, busy=False, broken=False, disconnected=False, blocked=False, selected="unsloth/Qwen4"):
         self.actions = []
         self.after = state
         self.output = io.BytesIO()
@@ -21,9 +21,13 @@ class SwitchTests(unittest.TestCase):
             {"prompt": "蓝色陶瓷杯", "width": 1024, "height": 1024}).encode() + b"\n"))
         def router(path, model=None):
             if path == "/models":
-                return {"data": [{"id": "qwen4-titan", "status": {"value": self.after}}]}
+                return {"data": [{"id": name, "status": {"value": self.after if name == selected else "unloaded"}}
+                                 for name in worker.MODELS]}
             if path.startswith("/slots?"):
+                if selected == "unsloth/Qwen4":
+                    self.assertIn("model=unsloth%2FQwen4", path)
                 return [{"is_processing": busy}]
+            self.assertEqual(model, selected)
             self.actions.append(path)
             self.after = "loaded" if path.endswith("/load") else "unloaded"
         def generate(args, _log):
@@ -51,11 +55,20 @@ class SwitchTests(unittest.TestCase):
         self.assertEqual(self.actions, [])
         self.assertFalse(self.output.getvalue())
 
+    def test_catalog_must_match_the_router_before_lending_the_gpu(self):
+        rows = [{"id": name, "status": {"value": "unloaded"}} for name in worker.MODELS]
+        for invalid in (rows[:-1], rows + rows[:1], rows[:-1] + [dict(rows[-1], id="other")]):
+            with patch.object(worker, "router", return_value={"data": invalid}):
+                with self.assertRaisesRegex(RuntimeError, "unexpected PC model catalog"):
+                    worker.states()
+
     def test_switch_and_restore(self):
-        self.run_job("loaded")
-        self.assertEqual(self.actions, ["/models/unload", "generate and exit", "/models/load"])
-        self.assertEqual(self.after, "loaded")
-        self.assertTrue(self.output.getvalue().startswith(worker.PNG))
+        for selected in ("unsloth/Qwen4", "AtomicChat-Qwen4"):
+            with self.subTest(model=selected):
+                self.run_job("loaded", selected=selected)
+                self.assertEqual(self.actions, ["/models/unload", "generate and exit", "/models/load"])
+                self.assertEqual(self.after, "loaded")
+                self.assertTrue(self.output.getvalue().startswith(worker.PNG))
 
     def test_rollback_on_worker_failure(self):
         with self.assertRaisesRegex(RuntimeError, "worker failed"):

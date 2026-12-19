@@ -11,7 +11,7 @@ in
   imports = [
     ../../NixOS/desktop/baseline.nix
     ./storage.nix
-    ./llama.nix
+    ./strata.nix
     ./qwen-image.nix
     ./gpu-handoff.nix
     ./gpu-handoff-boot-tests.nix
@@ -31,7 +31,7 @@ in
     text =
       "#!${pkgs.python3}/bin/python3 -ISB\n"
       + builtins.replaceStrings [ "@handoffGate@" ] [ gpuHandoffGate ] (
-        builtins.readFile ./gpu-status.py
+        import ./model-script.nix ./gpu-status.py
       );
     checkPhase = ''
       ${pkgs.python3}/bin/python3 -ISB ${./gpu-status.test.py} "$target"
@@ -103,7 +103,7 @@ in
     unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
   });
   systemd.services.greetd.unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
-  systemd.services.pc-llama.unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
+  systemd.services.pc-strata.unitConfig.ConditionPathExists = "!${gpuHandoffGate}";
 
   # The GC553PRO is a local USB monitoring path, not the remote display.
   # The always-connected SAMZHE HDMI emulator supplies the remote output.

@@ -1,5 +1,4 @@
 {
-  config,
   pkgs,
   lib,
   inputs,
@@ -28,50 +27,24 @@ let
     url = "https://registry.npmjs.org/pi-web-search/-/pi-web-search-1.7.0.tgz";
     hash = "sha256-8HgICeK/HB07pLb+KRpB6kxIRW9Vc8s0VcJmtutuKr8=";
   };
-  webAccess = import ./pi-web-access.nix { inherit pkgs; };
-  webSearch = pkgs.runCommand "pi-web-search-with-access" { } ''
+  webSearch = pkgs.runCommand "pi-web-search-with-pc-astra" { } ''
     cp -r ${webSearchUpstream}/src "$out"
-    chmod u+w "$out" "$out/index.ts"
-    cp ${./pi-web-access-scope.ts} "$out/access-scope.ts"
-    ln -s ${webAccess} "$out/access"
+    chmod u+w "$out" "$out/index.ts" "$out/utils.ts"
+    cp ${./pi-pc-search.ts} "$out/pc-search.ts"
+    substituteInPlace "$out/utils.ts" \
+      --replace-fail 'import { getProviderKind } from "./api.ts";' \
+        $'import { getProviderKind } from "./api.ts";\nimport { pcSearchModel, usesPcSearch } from "./pc-search.ts";' \
+      --replace-fail 'export async function getWebSearchModel(ctx: ExtensionContext): Promise<Model<Api> | undefined> {' \
+        $'export async function getWebSearchModel(ctx: ExtensionContext): Promise<Model<Api> | undefined> {\n    if (usesPcSearch(ctx.model)) {\n        const model = ctx.modelRegistry.find(pcSearchModel.provider, pcSearchModel.id);\n        return model?.api === "openai-codex-responses" ? model : undefined;\n    }' \
+      --replace-fail 'export function missingWebSearchConfigResult(ctx: ExtensionContext): AgentToolResult<any> {' \
+        $'export function missingWebSearchConfigResult(ctx: ExtensionContext): AgentToolResult<any> {\n    if (usesPcSearch(ctx.model)) {\n        return errorResult(new Error("PC web_search requires openai-codex/gpt-6.3-astra in Pi. Configure its login first."));\n    }'
     substituteInPlace "$out/index.ts" \
       --replace-fail 'import { getProviderKind } from "./api.ts";' \
-        $'import { getProviderKind } from "./api.ts";\nimport { accessTools, installScopedAccess } from "./access-scope.ts";' \
+        $'import { getProviderKind } from "./api.ts";\nimport { usesPcSearch } from "./pc-search.ts";' \
+      --replace-fail 'using the current supported provider' 'using the configured search provider' \
       --replace-fail 'if (!supportsUrlContext(model)) {' \
-        $'const useAccess = model && getProviderKind(model) === "unsupported";\n        for (const tool of useAccess ? [WEB_SEARCH_TOOL] : accessTools) {\n            desiredActiveTools.delete(tool);\n            if (preferredActiveTools.has(tool)) suppressedTools.add(tool);\n        }\n        if (!supportsUrlContext(model)) {' \
-      --replace-fail 'const toolManager = createModelScopedToolManager(pi);' \
-        $'installScopedAccess(pi);\n    const toolManager = createModelScopedToolManager(pi);'
+        $'if (model && !usesPcSearch(model) && getProviderKind(model) === "unsupported") {\n            desiredActiveTools.delete(WEB_SEARCH_TOOL);\n            if (preferredActiveTools.has(WEB_SEARCH_TOOL)) suppressedTools.add(WEB_SEARCH_TOOL);\n        }\n        if (!supportsUrlContext(model)) {'
   '';
-  webAccessConfig = pkgs.writeText "pi-web-access-config.json" (
-    builtins.toJSON {
-      allowBrowserCookies = pkgs.stdenv.hostPlatform.isDarwin;
-      browserCookies = {
-        browser = "chrome";
-        profile = "Default";
-      };
-      provider = if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo";
-      webSearch.allowedProviders = [
-        (if pkgs.stdenv.hostPlatform.isDarwin then "gemini" else "duckduckgo")
-      ];
-      workflow = "none";
-      autoOpenBrowser = false;
-      fetch.allowedModes = [
-        "readable"
-        "raw"
-      ];
-      fetchRouting = {
-        providers = [ "http" ];
-        allowRemoteHostedProviders = false;
-      };
-      ssrf.allowRanges = config.my.pi.webAccessFakeIpRanges;
-      toolNames = {
-        webSearch = "access_search";
-        fetchContent = "access_fetch";
-        sourceCheck = "access_sources";
-        getSearchContent = "access_content";
-      };
-    }
-  );
   # Shared Heptabase CLI skill, pinned to one GitHub commit for all platforms.
   # Runtime prerequisite: `heptabase` CLI >= 0.10.0 from the desktop app.
   heptabaseSkills = pkgs.fetchFromGitHub {
@@ -118,16 +91,7 @@ let
   };
 in
 {
-  imports = [
-    ./pi-llama.nix
-    {
-      options.my.pi.webAccessFakeIpRanges = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ ];
-        description = "Synthetic DNS ranges used by the local web proxy for public domains.";
-      };
-    }
-  ];
+  imports = [ ./pi-strata.nix ];
 
   nix.settings = {
     extra-substituters = [
@@ -155,7 +119,6 @@ in
     home.file.".pi/agent/extensions/input-method.ts".source = "${inputMethod}/input-method.ts";
     # The published entry point is src/index.ts; Pi supplies all runtime imports.
     home.file.".pi/agent/extensions/pi-web-search".source = webSearch;
-    home.file.".pi/agent/web-access.json".source = webAccessConfig;
     home.file.".pi/agent/extensions/pi-codex-goal".source = codexGoal;
     home.file.".pi/agent/prompts/create-goal.md".source = "${codexGoal}/prompts/create-goal.md";
     home.file.".pi/agent/skills/heptabase-cli".source = "${heptabaseSkills}/skills/heptabase-cli";
@@ -172,6 +135,20 @@ in
         run ${config.programs.pi.coding-agent.finalPackage}/bin/pi mcp add heptabase \
           --url https://api.heptabase.com/mcp
       fi
+      # Pi otherwise activates codemode when a default-exposure MCP server connects.
+      # Update only this global preference, keeping endpoints and authorization intact.
+      pinMcpToolDefault() (
+        [[ -f "$mcpConfig" && ! -L "$mcpConfig" ]] || exit 0
+        if ${pkgs.jq}/bin/jq -e '.autoEnableCodemode == false' "$mcpConfig" >/dev/null; then
+          exit 0
+        fi
+        umask 077
+        tmp=$(${pkgs.coreutils}/bin/mktemp "$agentDir/mcp.json.XXXXXX")
+        trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+        ${pkgs.jq}/bin/jq '.autoEnableCodemode = false' "$mcpConfig" > "$tmp" &&
+          ${pkgs.coreutils}/bin/mv -f "$tmp" "$mcpConfig"
+      )
+      run pinMcpToolDefault
     '';
     home.file.".pi/agent/themes/catppuccin-latte.json".source =
       "${catppuccinThemes}/catppuccin-latte.json";
@@ -182,23 +159,15 @@ in
       # Ghostty/tmux and Rex use Pi's native terminal appearance support (mode 2031).
       # No WezTerm-specific periodic palette-query patch is needed.
       package = piPackage;
-      # Upstream merges these public display preferences into mutable settings.json;
+      # Upstream merges these managed defaults into mutable settings.json;
       # accounts, models, extensions and other private settings remain untouched.
       settings = {
         theme = "catppuccin-latte/catppuccin-mocha";
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
-        # Leave room for tool output in the PC models' context window.
-        compaction.modelOverrides =
-          lib.genAttrs
-            [
-              "llama.cpp/qwen4-titan"
-              "llama.cpp/qwen4-atomic"
-            ]
-            (_: {
-              reserveTokens = 32768;
-              keepRecentTokens = 12288;
-            });
+        # If manually enabled, codemode must coexist with direct tools.
+        codemode.mode = "on";
+        compaction.modelOverrides = import ./pi-strata-compaction.nix lib;
       };
       extensions = [ ];
     };

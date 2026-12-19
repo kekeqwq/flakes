@@ -1,4 +1,9 @@
-{ inputs, pkgs, ... }:
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
 let
   host = "pc.tail5e192.ts.net";
   endpoint = "https://${host}";
@@ -9,6 +14,7 @@ let
   '';
   deployment = {
     inherit endpoint host;
+    chatModels = lib.attrValues (lib.importJSON ./pi-pc-models.json);
     knownHosts = toString knownHosts;
     ssh = if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/ssh" else "${pkgs.openssh}/bin/ssh";
   };
@@ -18,19 +24,19 @@ let
     deployment = builtins.substring 1 (builtins.stringLength encodedDeployment - 2) encodedDeployment;
   };
   seed = pkgs.writeShellApplication {
-    name = "pi-seed-pc-llama-endpoint";
+    name = "pi-seed-pc-strata-endpoint";
     runtimeInputs = [ pkgs.jq ];
     text = ''
-      exec ${pkgs.bash}/bin/bash ${./pi-llama-auth.sh} "$1" ${endpoint}
+      exec ${pkgs.bash}/bin/bash ${./pi-strata-auth.sh} "$1" ${endpoint}
     '';
   };
 in
 {
   myuser.hm.home.file.".pi/agent/extensions/pc-image.ts".source = extension;
   myuser.hm.home.file.".pi/agent/extensions/pc-vision.ts".source = ./pi-pc-vision.ts;
-  myuser.hm.home.activation.seedPcLlamaEndpoint =
+  myuser.hm.home.activation.seedPcStrataEndpoint =
     inputs.home-manager.lib.hm.dag.entryAfter [ "writeBoundary" ]
       ''
-        run ${seed}/bin/pi-seed-pc-llama-endpoint "$HOME/.pi/agent"
+        run ${seed}/bin/pi-seed-pc-strata-endpoint "$HOME/.pi/agent"
       '';
 }

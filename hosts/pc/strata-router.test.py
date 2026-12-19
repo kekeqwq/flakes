@@ -30,7 +30,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         from pathlib import Path
         body = ([{'is_processing': False}] if self.path == '/slots' else
-                {'data': [{'id': Path(a.config).stem}]})
+                {'data': [{'id': json.loads(Path(a.config).read_text())['model_name']}]})
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(body).encode())
     def do_POST(self):
         self.rfile.read(int(self.headers['Content-Length']))
@@ -46,8 +46,12 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
     upstream = port()
     while route == upstream:
         upstream = port()
-    models = {name: {'file': str(root / (name + '.json')), 'template': str(worker), 'required': [str(worker)]}
-              for name in ('qwen4-titan', 'qwen4-atomic')}
+    titan, atomic = 'unsloth/Qwen4', 'AtomicChat-Qwen4'
+    models = {}
+    for key, name in [('titan', titan), ('atomic', atomic)]:
+        file = root / (key + '.json')
+        file.write_text(json.dumps({'model_name': name}))
+        models[name] = {'file': str(file), 'template': str(worker), 'required': [str(worker)]}
     config.write_text(json.dumps(dict(port=route, worker_port=upstream, server=str(worker),
                                      python=sys.executable, context=219000, models=models,
                                      gpu_handoff_gate=str(gate))))
@@ -76,7 +80,6 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
 
     with subprocess.Popen([sys.executable, str(Path(__file__).with_name('strata-router.py')), str(config)],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
-        titan, atomic = 'qwen4-titan', 'qwen4-atomic'
         try:
             for _ in range(100):
                 try:
@@ -87,13 +90,17 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
             wait_status(titan, 'unloaded')
             wait_status(atomic, 'unloaded')
             assert req('/props')['models_autoload'] is False
-            req('/v1/chat/completions', titan, expected=503)
+            assert req('/props?model=unsloth%2FQwen4')['chat_template'] == worker.read_text()
+            assert {row['id'] for row in req('/v1/models')['data']} == {titan, atomic}
+            req('/models/load', 'unknown', expected=404)
+            assert '/strata' in req('/v1/chat/completions', titan, expected=503)['error']['message']
             req('/models/load', titan)
             assert wait_status(titan, 'loaded')['meta']['n_ctx'] == 219000
             req('/models/load', atomic, expected=409)
             with req('/v1/chat/completions', titan, raw=True) as resp:
                 assert resp.readline() == b'data: {"token":"hi"}\n'
-                assert req('/slots')[0]['is_processing'] is True
+                assert req('/slots?model=unsloth%2FQwen4')[0]['is_processing'] is True
+                req('/v1/chat/completions', titan, expected=429)
                 gate.touch()
                 assert req('/health')['gpu_handoff_blocked'] is True
                 req('/v1/chat/completions', titan, expected=503)

@@ -19,7 +19,14 @@ from PIL import Image
 PROD = 'http://127.0.0.1:9931'
 PORT = 19933
 BENCH = f'http://127.0.0.1:{PORT}'
-VRAM = Path('/sys/class/drm/card1/device/mem_info_vram_used')
+VRAM = Path('/sys/bus/pci/devices/0000:0c:00.0/mem_info_vram_used')
+IDS = json.loads((Path(__file__).parent / '../../System/Common/pi-pc-models.json').read_text())
+QWEN = ('titan', 'atomic')
+
+
+def qwen_id(config, key):
+    # Baselines before the public rename still serve the old names.
+    return IDS[key] if IDS[key] in config['models'] else 'qwen4-' + key
 
 
 def request(base, path, data=None, timeout=4):
@@ -207,7 +214,7 @@ def run(config, name, label, root, candidate=None, long=False, recover=False, ac
         args = worker['args']
         if args[args.index('--max-context') + 1] != '219000' or not all(Path(p).is_file() for p in spec['required']):
             raise RuntimeError(f'{name}: wrong context or missing pack files in {src}')
-    prefix = root / f'{label}-{name}'
+    prefix = root / f"{label}-{name.replace('/', '-')}"
     server = config['server']
     if candidate:
         worker['exe'] = str(candidate / 'bin/strata')
@@ -291,7 +298,7 @@ def run(config, name, label, root, candidate=None, long=False, recover=False, ac
                 call = out['calls'][0]
                 trial('tool-result', msgs + [{'role': 'assistant', 'content': None, 'tool_calls': [call]},
                       {'role': 'tool', 'tool_call_id': call['id'], 'content': '{"ticket":"JUNIPER-493815"}'}], tools=[tool])
-            if name == 'qwen4-atomic':
+            if name == qwen_id(config, 'atomic'):
                 trial('reasoning', corpus(700, 812) + '\nExplain a practical way to check Juniper and summarize in three bullets.',
                       4096, thinking=True)
         finally:
@@ -334,23 +341,23 @@ def main():
         if args.reverse:
             arms.reverse()
         passed = True
-        for name in ('qwen4-titan', 'qwen4-atomic'):
+        for key in QWEN:
             pair = {}
             for label, profile in arms:
-                ok, pair[label] = run(profile, name, label, root, long=args.long, acceptance=True)
+                ok, pair[label] = run(profile, qwen_id(profile, key), label, root, long=args.long, acceptance=True)
                 passed &= ok
             # If either arm stopped early, exclude its counterpart as well.
             common = full_budget(pair['baseline']) & full_budget(pair['tuned'])
-            log(model=name, test='matched', **{label: fixed_summary(rows, common) for label, rows in pair.items()})
+            log(model=IDS[key], test='matched', **{label: fixed_summary(rows, common) for label, rows in pair.items()})
             arms.reverse()
         if not passed:
             raise SystemExit('one or more quality probes failed; inspect the paired results')
         return
     if not args.recovery_only:
-        for name in ('qwen4-titan', 'qwen4-atomic'):
+        for key in QWEN:
             for label, engine in [('baseline', None), ('candidate', args.candidate)]:
-                run(config, name, label, root, engine, long=args.long)
-    run(config, 'qwen4-atomic', 'candidate-recovery', root, args.candidate, recover=True)
+                run(config, qwen_id(config, key), label, root, engine, long=args.long)
+    run(config, qwen_id(config, 'atomic'), 'candidate-recovery', root, args.candidate, recover=True)
 
 
 if __name__ == '__main__':

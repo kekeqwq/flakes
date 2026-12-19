@@ -6,7 +6,7 @@
 
 ## 1. 现在：不重启、不停业务
 
-- [x] 01. 已独立下载 Atomic 第二分片（2026-12-17），保存在 PC `~/.local/state/pc-live-gpu/spare/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf`。按 `llama-models.sh` 的 `dbc6fe05`，11,520,258,240 字节，下载后及独立复读 SHA-256 均为 `49b857ad091ade192fedea77effbb613853803ec78cfef2a021d0502106ad089`。不同 inode、权限 0600，线上替换见 06。
+- [x] 01. 已独立下载 Atomic 第二分片（2026-12-17），保存在 PC `~/.local/state/pc-live-gpu/spare/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00002-of-00002.gguf`。按 `strata-models.sh` 的 `dbc6fe05`，11,520,258,240 字节，下载后及独立复读 SHA-256 均为 `49b857ad091ade192fedea77effbb613853803ec78cfef2a021d0502106ad089`。不同 inode、权限 0600，线上替换见 06。
 - [x] 02. 旧 5.51 GB 镜像虽通过 WIM 校验，却没有集成 Edge 和预装应用。2026-12-18 已用微软签名的 UUP 组件和同版 DISM 重制 [Future Platforms 29728.1002](https://learn.microsoft.com/en-us/windows-insider/release-notes/experimental-future-platforms/preview-build-29728-1002) x64 en-US。PC 仅保留 `~/29728.1002_X64_EN-US_PRO_PROWORKSTATION_UUP.ISO`（7,478,134,784 字节，SHA-256 `18a43c36b351b918536a6acf2fc7feae8e7a4b3e9514edeb67bd72c831c1d0d2`）。这是本地重制版，不是微软发布的原盘；校验值只对应本文件。
   - 索引 1 Professional、2 ProfessionalWorkstation。对照 CompDB 核实 50 个预装应用、13 个框架，DISM 集成 Edge、WebView2 及 .NET 4.8.1 KB5137301。读回 ISO 核对 BIOS / UEFI 引导、两份 WIM、两个索引的应用程序文件与 Edge 运行文件。
   - 断网 WinPE 用 DISM 从成品 ISO 对索引 2 执行 `/Apply-Image /Verify /CheckIntegrity /EA`，仅展开到临时目录。复查 63 个预配包、Edge / WebView2 主程序、WinRE 和组件存储健康状态。已删除制作环境。未启动安装后的桌面；首次登录、浏览器关联等仍须另行验收。
@@ -99,7 +99,7 @@
 ### 正式交接的认证要求
 
 - 从 Rex 经 SSH 在 `pc` 发起 `vpc drop`，**不要求先用 Moonlight 解锁**。维护授权与桌面解锁是两回事；只在 Rex 的受控终端做 sudo 等维护授权，不把锁屏密码放进命令行、脚本、环境或转发。`gpu-status` 仍只读。
-- Niri 26.04 的输入分派明确允许锁屏中的 `Action::Quit`；`quit -s` 跳过退出对话框，不跳过认证。拟用它结束整个图形会话，**保持锁屏到 compositor 退出**，不杀 locker、不结束整个用户管理器，不调用 `loginctl unlock-session`。保留 PC 平时的自动登录和五分钟自动锁屏；只在交接时暂时阻止 `greetd` 重拉 Niri，并验证这一限制在交接失败或重复调用时仍有效。locker 未正常退出、出现新图形会话或设备仍被持有，都不继续解绑。PC 配置已为 `niri`、`greetd` 和 `pc-llama` 加入同一条仅阻止新启动的 `/run/pc-gpu-handoff/linux-gpu-blocked` 条件；还未部署，后续由正式命令在受 root 保护的目录里持有并在安全回绑后清除。
+- Niri 26.04 的输入分派明确允许锁屏中的 `Action::Quit`；`quit -s` 跳过退出对话框，不跳过认证。拟用它结束整个图形会话，**保持锁屏到 compositor 退出**，不杀 locker、不结束整个用户管理器，不调用 `loginctl unlock-session`。保留 PC 平时的自动登录和五分钟自动锁屏；只在交接时暂时阻止 `greetd` 重拉 Niri，并验证这一限制在交接失败或重复调用时仍有效。locker 未正常退出、出现新图形会话或设备仍被持有，都不继续解绑。PC 配置已为 `niri`、`greetd` 和 `pc-strata` 加入同一条仅阻止新启动的 `/run/pc-gpu-handoff/linux-gpu-blocked` 条件；还未部署，后续由正式命令在受 root 保护的目录里持有并在安全回绑后清除。
 - 回绑后先确认驱动和显示输出可用，再允许自动登录。若保留现有五分钟锁屏，这是自动登录后的实际暴露时间，而非首帧已锁；如要满足回绑后立即安全锁定，需要单独验证 compositor 从首帧开始就没有暴露桌面画面和输入，不能把异步调用 `swaylock` 称作首帧已锁。独立验证 Mac Rex/SSH、虚拟屏和 Sunshine，模型路由只启动、不加载模型。USB 单独验收，不是 GPU 交接的前置条件。
 
 ### 无采集卡时的 Linux 远程屏幕（11b）

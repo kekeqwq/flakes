@@ -220,7 +220,7 @@ in
       }
     ];
     casks = [
-      "douyin-chat"
+      "douyin"
       "workbuddy-ai"
       "ghostty"
       "dingtalk"

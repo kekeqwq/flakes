@@ -1,6 +1,4 @@
-"""One on-demand Strata worker; Ollama/llama.cpp tooling is not part of the runtime.
-
-The small llama.cpp-shaped control API is for the existing Pi and image clients.
+"""One on-demand Strata worker for the Pi and image clients.
 Inference is streamed unchanged from Strata's HTTP server on private loopback.
 """
 import argparse
@@ -172,7 +170,7 @@ class Router:
             self.require_gpu_admission()
             self.reap()
             if self.model != name or self.status != 'loaded':
-                raise Rejected(503, 'load this model in /llama first')
+                raise Rejected(503, 'load this model in /strata first')
             if self.busy:
                 raise Rejected(429, 'the PC model is already handling a request')
             self.busy = True

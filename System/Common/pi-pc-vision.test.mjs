@@ -75,7 +75,7 @@ const baseUrl = "https://pc.tail5e192.ts.net/v1";
 const img = (data) => ({ type: "image", mimeType: "image/png", data });
 
 test("exact PC origin, no model ID allowlist", () => {
-  for (const id of ["qwen4-titan", "qwen4-atomic", "future-model"]) {
+  for (const id of ["unsloth/Qwen4", "AtomicChat-Qwen4", "future-model"]) {
     assert.ok(isPcModel({ id, baseUrl }));
   }
   for (const url of [
@@ -92,7 +92,7 @@ test("exact PC origin, no model ID allowlist", () => {
 
 test("short call has one image and one question, no tools or redirects", async () => {
   const out = await inspectImage(
-    "qwen4-atomic",
+    "AtomicChat-Qwen4",
     img("AAAA"),
     "read the battery",
     undefined,
@@ -100,7 +100,7 @@ test("short call has one image and one question, no tools or redirects", async (
       assert.equal(url, `${baseUrl}/chat/completions`);
       assert.equal(options.redirect, "error");
       const b = JSON.parse(options.body);
-      assert.equal(b.model, "qwen4-atomic");
+      assert.equal(b.model, "AtomicChat-Qwen4");
       assert.equal(b.messages.length, 1);
       assert.equal(
         b.messages[0].content[0].image_url.url,
@@ -185,7 +185,7 @@ test("older read results don't use the latest tool batch's quota", async () => {
     timestamp: 1,
     content: "Inspect these screenshots",
   };
-  const model = { id: "qwen4-titan", baseUrl, input: ["text", "image"] };
+  const model = { id: "unsloth/Qwen4", baseUrl, input: ["text", "image"] };
   const previousFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (_url, opts) => {

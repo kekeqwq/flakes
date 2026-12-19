@@ -16,6 +16,8 @@ AUDIO = PCI / "0000:0c:00.1"
 USB = PCI / "0000:0e:00.3"
 DISK = Path("/dev/zvol/pcpool/vm/windows")
 HANDOFF_GATE = Path("@handoffGate@")
+CATALOG = Path(__file__).parent / "../../System/Common/pi-pc-models.json"
+MODELS = frozenset(json.loads(CATALOG.read_text()).values())
 
 
 def read(path):
@@ -130,7 +132,7 @@ def processes(nodes):
                     "swtpm",
                     "qemu-system",
                     ".qemu-system",
-                    "strata-host",
+                    "strata",
                 )
             ):
                 known.append(label)
@@ -217,7 +219,7 @@ def chat(get=router):
     def states():
         catalog = get("/models")["data"]
         models = {m["id"]: m["status"]["value"] for m in catalog}
-        if len(catalog) != 2 or set(models) != {"qwen4-atomic", "qwen4-titan"}:
+        if len(catalog) != len(MODELS) or set(models) != MODELS:
             raise ValueError("unexpected PC model catalog")
         return models
 
@@ -334,7 +336,7 @@ def report():
     )
     services = {
         n: observe(unit, n)
-        for n in ("sshd", "tailscaled", "NetworkManager", "pc-llama")
+        for n in ("sshd", "tailscaled", "NetworkManager", "pc-strata")
     }
     services.update(
         {

@@ -11,7 +11,7 @@ mkdir -p "$agent"
 # Pi's proper-lockfile uses this same mkdir lock for a regular auth.json.
 # Do not follow a separate secrets manager's symlink or take over a lock.
 if ! mkdir "$lock" 2>/dev/null; then
-	echo 'Pi auth.json is locked; skipped default llama.cpp endpoint.' >&2
+	echo 'Pi auth.json is locked; skipped default Strata endpoint.' >&2
 	exit 0
 fi
 cleanup() {
@@ -27,8 +27,8 @@ fi
 
 source=$auth
 [[ -e "$auth" ]] || source=/dev/null
-# Seed a default only for first use. A different server or any saved key wins.
-if [[ "$source" != /dev/null ]] && jq -e 'type == "object" and has("llama.cpp")' "$source" >/dev/null 2>&1; then
+# Never replace a Strata login. Keep the old entry usable for rollback.
+if [[ "$source" != /dev/null ]] && jq -e 'type == "object" and has("strata")' "$source" >/dev/null 2>&1; then
 	exit 0
 fi
 
@@ -37,9 +37,17 @@ if ! jq -e -s --arg url "$url" --arg source "$source" '
   (if $source == "/dev/null" and length == 0 then {} else
     if length == 1 and (.[0] | type == "object") then .[0] else error("invalid auth file") end
   end)
-  | .["llama.cpp"] = {type: "api_key", env: {LLAMA_BASE_URL: $url}}
+  | if has("llama.cpp") then
+      # Carry a saved key only with its exact server. Never associate an
+      # unscoped key or a different login type with the default PC URL.
+      .["llama.cpp"] as $old
+      | if $old.type == "api_key" and ($old.env.LLAMA_BASE_URL | type == "string" and length > 0)
+           and ($old.env | has("STRATA_BASE_URL") | not)
+        then .strata = ($old | .env.STRATA_BASE_URL = .env.LLAMA_BASE_URL | del(.env.LLAMA_BASE_URL))
+        else error("unknown legacy credential") end
+    else .strata = {type: "api_key", env: {STRATA_BASE_URL: $url}} end
 ' "$source" >"$tmp" 2>/dev/null; then
-	echo 'Cannot seed the PC endpoint: invalid Pi auth file; left untouched.' >&2
+	echo 'Cannot seed Strata: invalid auth file or ambiguous legacy credential; left untouched.' >&2
 	exit 0
 fi
 chmod 600 "$tmp"

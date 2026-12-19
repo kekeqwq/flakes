@@ -1,24 +1,26 @@
-# PC 上的 Pi 模型服务
+# PC 上的 Strata 模型服务
 
-只在 `.#pc` 部署。配置选择 **Niko1221/Strata v0.2.32，HIP 0.1.81**（RX 7800 XT / `gfx1101`）。只驻留一个模型，219,000 tokens、4-bit KV、原生 MTP、CPU BF16 视觉编码。`qwen4-titan`（Unsloth `UD-Q4_K_M`）是主力；`qwen4-atomic`（AtomicChat `AD-IQ3_S`，无 LoRA）只作手动备用；不注册 DASLab。
+只在 `.#pc` 部署。配置选择 **Niko1221/Strata v0.2.32，HIP 0.1.81**（RX 7800 XT / `gfx1101`）。[目录](../../System/Common/pi-pc-models.json)只有 `unsloth/Qwen4`（`UD-Q4_K_M`，主力）和 `AtomicChat-Qwen4`（`AD-IQ3_S`，无 LoRA，手动备用）。只驻留一个模型，219,000 tokens、4-bit KV、原生 MTP、CPU BF16 视觉编码。
 
-`pc-llama.service` 是兼容单元名，实际只运行 Strata。Pi 仍用原模型名、原有 `/llama` 切换及 `/llama stop` 卸载，不用重新登录。路由只监听 `127.0.0.1:9931`，子进程只监听 `127.0.0.1:9933`；Tailscale Serve 保留 `https://pc.tail5e192.ts.net`，不启用 Funnel。不在开机或收到聊天时自动加载。兼容路由提供 API，不暴露子进程的 Web UI 或运行时下载接口。卸载不会删除权重、Pi 会话或改动生图模型；活动推理不允许卸载。
+`pc-strata.service` 运行路由，`pc-strata-serve.service` 管理尾网入口。Pi 的提供方为 `strata`，用 `/strata` 切换、`/strata stop` 卸载。路由只监听 `127.0.0.1:9931`，子进程只监听 `127.0.0.1:9933`；Tailscale Serve 保留 `https://pc.tail5e192.ts.net`，不启用 Funnel。不在开机或收到聊天时自动加载。兼容路由提供 API，不暴露子进程的 Web UI 或运行时下载接口。卸载不会删除权重、Pi 会话或改动生图模型；活动推理不允许卸载。
 
-原 GGUF 仍在 `~/.local/share/pc-llama/models`，使用 `pc-llama-fetch-models` 下载校验。新部署以 `keke` 运行 `pc-strata-prepare titan` 和 `pc-strata-prepare --mtp titan`；Atomic 同样运行这两条命令，把 `titan` 换成 `atomic`。本地 pack、trunk 及草稿层沿用 `~/.local/share/pc-strata/engine-0.1.79/`。这是现有数据路径，不是运行版本；不要随引擎升级改名或重新打包。只缺草稿层时仅运行 `--mtp`，准备脚本拒绝覆盖已有目录。不要把模型、pack 或会话状态提交到 Git / Nix store。启动路由不要求 Atomic 存在；只在手动加载时检查所需文件。切换也不改 Pi 的 32,768-token 压缩预留。可用 `/props?model=qwen4-titan` 核对配置窗口。
+原 GGUF 仍在 `~/.local/share/pc-llama/models`，使用 `pc-strata-fetch-models` 下载校验。新部署以 `keke` 运行 `pc-strata-prepare titan` 和 `pc-strata-prepare --mtp titan`；Atomic 同样运行这两条命令，把 `titan` 换成 `atomic`。本地 pack、trunk 及草稿层沿用 `~/.local/share/pc-strata/engine-0.1.79/`。这是现有数据路径，不是运行版本；不要随引擎升级改名或重新打包。只缺草稿层时仅运行 `--mtp`，准备脚本拒绝覆盖已有目录。不要把模型、pack 或会话状态提交到 Git / Nix store。启动路由不要求 Atomic 存在；只在手动加载时检查所需文件。切换也不改 Pi 的 32,768-token 压缩预留。可用 `/props?model=unsloth%2FQwen4` 核对配置窗口。
 
 PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、RustingStrata Vulkan 559.6 秒、Strata HIP 106.3 秒首字，三者均答对。Strata HIP 近满窗整卡峰值约 15.28 GiB；这不代表与 Sunshine 推流并行也有同样余量。原始输出保留在 PC `~/.local/state/pc-engine-bench/`。
 
 ## PC 和 MBA 同步切换
 
-两端的 Pi 共用同一个尾网路由。任一端用 `/llama` 加载，已有模型时选 **Unload all and load**。以路由唯一的 `loaded` 模型为准，两端已选 PC 本地模型的交互会话空闲时每 5 秒检查一次，发新消息前也检查。首次没有可用模型的 PC 会从路由刷新目录，不必复制 MBA 的登录文件。Pi 的 `/model` 只列出已加载的本地模型；`/llama` 也能看到未加载的备用模型。
+升级前先等所有推理和生图结束，再用旧版 Pi 卸载模型。两端更新后重启 Pi。激活脚本保留原登录项供回滚；已有 `strata` 登录优先，否则仅把可识别的旧登录连同原地址迁移到新项，不把自定义密钥转发到默认地址。也可用 `/login strata` 配置。旧会话文件不重写；若需手动配置环境变量，使用 `STRATA_BASE_URL`、`STRATA_API_KEY`。
 
-同步不发送聊天内容，不主动加载、卸载或中断推理。等两端当前任务完成再手动切换。`/llama stop` 后状态栏提示已停止；在另一端重新加载后即可继续。之前选的是 PC 的会话恢复时不会因为本地缓存缺失而改用云端。云端会话不会被拉到本地；要加入同步，先在 `/model` 选中当前 PC 模型。其他 llama.cpp 地址、显式限定范围外的模型和 `PI_OFFLINE` 下不自动跟随。两端安装新 Pi 后，已打开的旧进程需在任务结束后退出并用 `pi -c` 恢复；`/reload` 不能更新内置代码。
+两端的 Pi 共用同一个尾网路由。任一端用 `/strata` 加载，已有模型时选 **Unload all and load**。以路由唯一的 `loaded` 模型为准，两端已选 PC 本地模型的交互会话空闲时每 5 秒检查一次，发新消息前也检查。首次没有可用模型的 PC 会从路由刷新目录，不必复制 MBA 的登录文件。Pi 的 `/model` 只列出已加载的本地模型；`/strata` 也能看到未加载的备用模型。
+
+同步不发送聊天内容，不主动加载、卸载或中断推理。等两端当前任务完成再手动切换。`/strata stop` 后状态栏提示已停止；在另一端重新加载后即可继续。之前选的是 PC 的会话恢复时不会因为本地缓存缺失而改用云端。云端会话不会被拉到本地；要加入同步，先在 `/model` 选中当前 PC 模型。其他服务器、显式限定范围外的模型和 `PI_OFFLINE` 下不自动跟随。两端安装新 Pi 后，已打开的旧进程需在任务结束后退出并用 `pi -c` 恢复；`/reload` 不能更新内置代码。
 
 ## 219K 推理配置
 
 模型准备、运行和读图都使用同一个 [Strata v0.2.32](https://github.com/Niko1221/Strata/releases/tag/v0.2.32) 包。专家排序表由包提供，不需要在模型目录生成。
 
-- 已核对 [Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad) 和 [AtomicChat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/tree/4facfd43a2c7e86ceca5197a7a20f86cee0939b5) 的文件清单。当前四个分片及两个 BF16 投影文件的 SHA-256 均与 `llama-models.sh` 和上游一致。Atomic 的新提交未改变这组文件。没有更换量化、混用两个仓库的 PLE 或叠加 LoRA。
+- 已核对 [Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad) 和 [AtomicChat](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/tree/4facfd43a2c7e86ceca5197a7a20f86cee0939b5) 的文件清单。四个分片及两个 BF16 投影文件使用 `strata-models.sh` 固定上游版本和 SHA-256。Atomic 的新提交未改变这组文件。没有更换量化、混用两个仓库的 PLE 或叠加 LoRA。
 - 第一个分片里的 `blk.40` 在创建 trunk 时被剥离。用 [上游工具](https://github.com/Niko1221/Strata/blob/v0.2.32/terminal/tools/qwen4_mtp_rt.py) 从**各自的原始首片**额外提取为 `titan-mtp`（Q5_K）和 `atomic-mtp`（Q8_0），不二次量化草稿专家。第二片是词表而非另一半可任意分配的计算层，仍用 NVMe mmap。不要用 `.strata` 的草稿文件替换 GGUF 的运行时目录。
 - 使用 `--spec 3 --spec-min-p 0.5`、预填充分块上限 16384、上游 Qwen4 专家排序表，保持静态 219000 / Q4 KV、显存预留 768 MiB 和 CPU 视觉编码。两模型都设 `STRATA_PREFILL_CPU_SHARE=0`，关闭短提示的 CPU 混合预填充，不改变采样参数。**不用 `--kv-grow`**：本机 gfx1101 上 TITAN 的 HIP 虚拟地址预留失败，Atomic 从长请求切到短请求时也发生了非法内存访问。
 - 在内存中暂存最多四段不少于 8192 token 的会话，合计上限 6144 MiB，暂存时要求额外留出 6144 MiB 可用内存。切换思考模式可能改变提示开头；两槽在 105K 分支、另一段 13K 会话和短读图交替时驱逐了原文。增加槽位不增加字节上限。短读图请求不占暂存位，`--conversation-spill-mib 0` 禁止溢写磁盘。不是并发服务、不会跨卸载保存，也不保证每次都命中。
@@ -26,12 +28,12 @@ PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、
 
 ### 复测后续改动
 
-在 PC 仓库根目录用 Bash，将已部署的路由与待测配置比较。不在仓库维护第二套配置。先构建待测版本，确认日用空闲后再 `/llama stop`，测试期间不要同时生图、构建或加载日用模型。
+在 PC 仓库根目录用 Bash，将已部署的路由与待测配置比较。不在仓库维护第二套配置。先构建待测版本，确认日用空闲后再 `/strata stop`，测试期间不要同时生图、构建或加载日用模型。
 
 ```bash
 set -euo pipefail
 umask 077
-current=$(systemctl show pc-llama -p ExecStart --value | grep -oE '/nix/store/[a-z0-9]+-pc-strata-router\.json')
+current=$(systemctl show pc-strata -p ExecStart --value | grep -oE '/nix/store/[a-z0-9]+-pc-strata-router\.json')
 next=$(nix build --no-link --print-out-paths .#nixosConfigurations.pc.config.system.build.pcStrataRouter)
 [[ -f "$current" && "$current" != "$next" ]] || { echo "需要两份不同的路由配置" >&2; exit 1; }
 py=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["python"])' "$current")
@@ -40,6 +42,19 @@ out=$(mktemp -d "$HOME/.local/state/strata-pair.XXXXXXXX")
 ```
 
 `--reverse` 先跑待测 TITAN，再跑日用 TITAN，Atomic 反序。去掉它可反向复测。输出是本地合成数据的 JSONL；`quality.checks` 包含独立功能检查，开启暂存时 `--long` 还要求读图后复用至少 210K token，任一组失败时最终退出非零。`quality.fixed` 只统计达到指定长度的样本，按模型比较请看 `matched` 行：任一侧提前结束就两侧都剔除。首个流式 token 归入首字延迟，其余 token 总数除以生成总秒数；`total` 包含首字时间。定长生成允许 `length`，不能把它当作已完成任务。`cold-*` 指没有复用提示，不代表冷盘；`follow-*`、`long-follow-*` 和 `resume-after-image` 要同时看 `usage.prompt_tokens_details.cached_tokens`。只开 loopback，不会加载或卸载日用模型。
+
+### 历史对照：0.1.81 → 0.1.85（2026-12-19，未采用）
+
+两模型各 15 对定长样本，无剔除。两版各自通过 9 项功能检查，包含检索、读图、算术和工具往返；没有复测 `--long`。独立 Pi 读图测试中两模型均能识别左右颜色，但各读错过一次四位数字，没有旧版同题对照。
+
+| 指标                          |         Unsloth |      AtomicChat |
+| ----------------------------- | --------------: | --------------: |
+| 解码（tok/s）                 |   82.00 → 84.72 |   88.79 → 88.18 |
+| 含首字总耗时（秒）            | 106.94 → 108.74 | 108.21 → 115.44 |
+| 约 26K 冷提示首字中位数（秒） |   12.23 → 13.78 |   13.44 → 15.89 |
+| 整卡峰值（GiB）               | 15.350 → 15.358 | 15.333 → 15.341 |
+
+部分时段另有大文件校验，本机还观察到异常读数。不能把耗时差异全归因于升级。因未观察到明确收益，保留 0.1.81；此前的满窗成绩也来自该版。
 
 ### 历史实测：0.1.79 → 四槽 0.1.81（2026-12-16）
 
@@ -81,7 +96,7 @@ Ryzen 7 5700X3D / RX 7800 XT；两次测试使用同一套合成输入，未清�
 
 ## 历史：llama.cpp 的 TITAN LAYER 参数试验
 
-参考 [TITAN LAYER 的复现记录](https://github.com/elouardighi/titan-layer/blob/main/REPRODUCE.md)。待 PC 日用任务完成后，在 Pi 手动 `/llama stop`，然后在 PC 运行：
+参考 [TITAN LAYER 的复现记录](https://github.com/elouardighi/titan-layer/blob/main/REPRODUCE.md)。以下是当时的命令和旧模型名，不属于当前 Strata 部署：
 
 ```fish
 python3 hosts/pc/llama-titan-bench.py qwen4-atomic

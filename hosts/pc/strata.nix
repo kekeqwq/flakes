@@ -7,6 +7,8 @@
 let
   strata = import ./strata-package.nix { inherit pkgs; };
   python = lib.getExe strata.python;
+  ids = lib.importJSON ../../System/Common/pi-pc-models.json;
+  # Keep existing shards and download locks in place across upgrades/rollbacks.
   models = "/home/keke/.local/share/pc-llama/models";
   # Existing packs reference this directory. Its name is not an engine version pin.
   packs = "/home/keke/.local/share/pc-strata/engine-0.1.79";
@@ -26,7 +28,6 @@ let
   worker =
     key: base:
     let
-      name = "qwen4-${key}";
       draft = "${packs}/${key}-mtp";
       folder = "${packs}/${key}";
       pack = "${folder}/pack";
@@ -58,7 +59,7 @@ let
             cwd = state;
             log = "${state}/${key}-engine.log";
             tokenizer = "${pack}/tokenizer";
-            model_name = name;
+            model_name = ids.${key};
             arch = "qwen4exp";
             args = [
               "--pack"
@@ -132,7 +133,7 @@ let
       worker_port = workerPort;
       gpu_handoff_gate = import ./gpu-handoff-gate.nix;
       server = "${strata}/share/strata/serve/server.py";
-      models = lib.mapAttrs' (key: base: lib.nameValuePair "qwen4-${key}" (worker key base)) names;
+      models = lib.mapAttrs' (key: base: lib.nameValuePair ids.${key} (worker key base)) names;
     }
   );
   prepare = pkgs.writeShellApplication {
@@ -175,20 +176,21 @@ let
     '';
   };
   fetchModels = pkgs.writeShellApplication {
-    name = "pc-llama-fetch-models";
+    name = "pc-strata-fetch-models";
     runtimeInputs = with pkgs; [
       coreutils
       curl
       util-linux
     ];
     text = ''
-      exec ${pkgs.bash}/bin/bash ${./llama-models.sh} "$@"
+      exec ${pkgs.bash}/bin/bash ${./strata-models.sh} "$@"
     '';
   };
 in
 {
   system.build = {
     pcStrataRouter = routerConfig;
+    pcStrataFetch = fetchModels;
     pcStrataPrepare = prepare;
   };
   environment.systemPackages = [
@@ -196,9 +198,8 @@ in
     prepare
   ];
 
-  # Keep the unit name and the Pi protocol stable; no llama.cpp worker remains.
-  systemd.services.pc-llama = {
-    description = "PC Strata HIP model router (TITAN / Atomic backup)";
+  systemd.services.pc-strata = {
+    description = "PC Strata HIP router (Qwen4: Unsloth / AtomicChat)";
     wantedBy = [ "multi-user.target" ];
     unitConfig.RequiresMountsFor = [
       models
@@ -225,7 +226,7 @@ in
 
   # Serve state normally survives reboot. Also recover an empty Serve config
   # after tailscaled starts, without overriding other routes or enabling Funnel.
-  systemd.services.pc-llama-serve = {
+  systemd.services.pc-strata-serve = {
     description = "Publish PC Strata to the tailnet only";
     wantedBy = [ "multi-user.target" ];
     after = [ "tailscaled.service" ];

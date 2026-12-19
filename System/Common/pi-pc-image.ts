@@ -7,6 +7,7 @@ const id = "qwen-image-2.1";
 const api = "pc-qwen-image-ssh";
 const deployment: {
   endpoint: string;
+  chatModels: string[];
   host: string;
   knownHosts: string;
   ssh: string;
@@ -113,10 +114,7 @@ function runJob(request: string, signal?: AbortSignal): Promise<Buffer> {
 type ChatSelection = { provider: string; id: string; baseUrl: string };
 
 function needsPcImage(model?: ChatSelection) {
-  if (
-    model?.provider !== "llama.cpp" ||
-    !["qwen4-titan", "qwen4-atomic"].includes(model.id)
-  )
+  if (model?.provider !== "strata" || !deployment.chatModels.includes(model.id))
     return false;
   try {
     const origin = new URL(model.baseUrl).origin;

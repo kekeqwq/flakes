@@ -14,7 +14,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROUTER = "http://127.0.0.1:9931"
-MODELS = {"qwen4-titan", "qwen4-atomic"}
+CATALOG = Path(__file__).parent / "../../System/Common/pi-pc-models.json"
+MODELS = frozenset(json.loads(CATALOG.read_text()).values())
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -26,7 +27,11 @@ def router(path, model=None):
 
 
 def states():
-    return {row["id"]: row["status"]["value"] for row in router("/models")["data"]}
+    rows = router("/models")["data"]
+    current = {row["id"]: row["status"]["value"] for row in rows}
+    if len(rows) != len(MODELS) or set(current) != MODELS:
+        raise RuntimeError("unexpected PC model catalog")
+    return current
 
 
 def wait_state(model, wanted, seconds):
@@ -116,7 +121,7 @@ def job(sd, gate=None):
             args += ["--llm_vision", str(files[2]), "-r", str(path)]
         current = states()
         active = [name for name, value in current.items() if value != "unloaded"]
-        if len(active) > 1 or any(m not in MODELS or current[m] not in {"loaded", "sleeping"} for m in active):
+        if len(active) > 1 or any(current[m] not in {"loaded", "sleeping"} for m in active):
             raise RuntimeError("chat router is busy changing models")
         model = next(iter(active), None)
         if model and current[model] == "loaded":
@@ -139,7 +144,7 @@ def job(sd, gate=None):
                 try:
                     restore(model)
                 except Exception as exc:
-                    raise RuntimeError(f"could not restore {model}; reload it in /llama ({exc})") from exc
+                    raise RuntimeError(f"could not restore {model}; reload it in /strata ({exc})") from exc
         sys.stdout.buffer.write(png)
 
 

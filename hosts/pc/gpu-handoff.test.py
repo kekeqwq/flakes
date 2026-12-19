@@ -87,13 +87,17 @@ class HandoffTests(unittest.TestCase):
 
     def test_drop_reclaims_idle_model_then_checks_worker_is_gone(self):
         reclaim = api["reclaim_idle_models"]
-        model = "qwen4-titan"
+        for model in sorted(api["MODELS"]):
+            with self.subTest(model=model):
+                self.check_reclaim(reclaim, model)
+
+    def check_reclaim(self, reclaim, model):
 
         def snap(worker, state):
             return {
                 "chat": {
                     "worker": worker,
-                    "models": {model: state, "qwen4-atomic": "unloaded"},
+                    "models": dict.fromkeys(api["MODELS"], "unloaded") | {model: state},
                 }
             }
 

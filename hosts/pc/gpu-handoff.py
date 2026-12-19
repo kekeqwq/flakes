@@ -23,6 +23,8 @@ from pathlib import Path
 BIN = Path("/run/current-system/sw/bin")
 GATE = Path("@gate@")
 STATUS = Path("@status@")
+CATALOG = Path(__file__).parent / "../../System/Common/pi-pc-models.json"
+MODELS = frozenset(json.loads(CATALOG.read_text()).values())
 SPLIT_PCI = {"yes": True}.get("@splitPci@", False)
 WINDOWS_CONTROL = {"yes": True}.get("@windowsControl@", False)
 WINDOWS_HYPERV_VENDOR_TRIAL = {"yes": True}.get("@windowsHypervVendorTrial@", False)
@@ -319,7 +321,7 @@ def guard_conditions():
     for unit, user in [
         ("niri.service", True),
         ("greetd.service", False),
-        ("pc-llama.service", False),
+        ("pc-strata.service", False),
         *((unit, True) for unit in AUDIO),
     ]:
         require(
@@ -661,7 +663,7 @@ def client(action, model):
     conn = http.client.HTTPConnection("127.0.0.1", 9931, timeout=21)
     try:
         if action == "unload":
-            require(model in ("qwen4-atomic", "qwen4-titan"), "unknown model")
+            require(model in MODELS, "unknown model")
             conn.request(
                 "POST",
                 "/models/unload",
@@ -1331,7 +1333,7 @@ def restore_linux(bridge_pm=None, *, d3cold=None):
     GATE.unlink()
     # These are the specific units this transaction stops, not the user manager.
     ctl("start", *AUDIO, user=True)
-    ctl("start", "greetd.service", "pc-llama.service")
+    ctl("start", "greetd.service", "pc-strata.service")
 
     def router_ready():
         try:
@@ -1547,7 +1549,7 @@ def drop(*, force=False, detach_only=False):
         console_available()
     require(
         before["services"]["niri"] == "active"
-        and before["services"]["pc-llama"] == "active",
+        and before["services"]["pc-strata"] == "active",
         "desktop/router not active",
     )
     endpoint = niri_endpoint() if force else probe_niri()
@@ -1632,7 +1634,7 @@ def drop(*, force=False, detach_only=False):
             quit_niri(endpoint, force=force)
             print("Draining PC audio and the empty router.", flush=True)
             drain_audio()
-            ctl("stop", "pc-llama.service")
+            ctl("stop", "pc-strata.service")
             no_gpu_users()
             check_model_locks(status())
             verify_image()

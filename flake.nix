@@ -164,6 +164,19 @@
             pi = self.checks.${system}.pi-native-theme;
             themes = self.checks.${system}.pi-catppuccin;
           };
+          pi-strata-compaction =
+            let
+              pkgs = pkgsFor.${system};
+              pi = self.checks.${system}.pi-native-theme;
+              overrides = pkgs.writeText "pi-strata-compaction.json" (
+                builtins.toJSON (import ./System/Common/pi-strata-compaction.nix lib)
+              );
+            in
+            pkgs.runCommand "pi-strata-compaction-check" { } ''
+              ${pkgs.lib.getExe pkgs.nodejs} ${./tests/pi-strata-compaction.mjs} \
+                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent ${overrides}
+              touch "$out"
+            '';
           tmux-foreground = import ./tests/tmux-foreground.nix { pkgs = pkgsFor.${system}; };
           zoxide-fish = import ./tests/zoxide-fish.nix { pkgs = pkgsFor.${system}; };
           wallpaper-selection =
