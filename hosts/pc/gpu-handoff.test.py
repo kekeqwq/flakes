@@ -85,6 +85,49 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaises(Refused):
             build(base, split=True, hyperv_vendor_trial=True)
 
+    def test_host_socket_stays_open_while_guest_port_connects(self):
+        import stat
+        import struct
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        join = api["windows_control_connection"]
+        peer = Mock()
+        peer.__enter__ = Mock(return_value=peer)
+        peer.__exit__ = Mock(return_value=False)
+        peer.getsockopt.return_value = struct.pack("3i", 523, 301, 301)
+        transitions = iter(["disconnected", "disconnected", "connected"])
+        observed = []
+
+        def channel():
+            observed.append(peer.connect.called)
+            return "fixture", next(transitions)
+
+        endpoint = Mock()
+        endpoint.lstat.return_value = SimpleNamespace(
+            st_mode=stat.S_IFSOCK, st_uid=301, st_dev=1, st_ino=2
+        )
+        with (
+            patch.dict(
+                join.__wrapped__.__globals__,
+                {
+                    "CONTROL_SOCKET": endpoint,
+                    "vm_state": lambda: "running",
+                    "windows_channel_state": channel,
+                    "pwd": SimpleNamespace(
+                        getpwnam=lambda _: SimpleNamespace(pw_uid=301)
+                    ),
+                },
+            ),
+            patch("socket.socket", return_value=peer),
+            patch("socket.SO_PEERCRED", 17, create=True),
+            patch("time.sleep"),
+            join() as con,
+        ):
+            self.assertIs(con, peer)
+        self.assertEqual(observed, [False, True, True])
+        peer.connect.assert_called_once()
+
     def test_windows_control_requires_matching_positive_ack(self):
         go = api["control_reply"]
         ident = "a" * 32

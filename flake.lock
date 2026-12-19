@@ -175,11 +175,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797414674,
-        "narHash": "sha256-thQ5ByiHf5zinfMJowaRq2KdJ9BIi/bqYUQ6l2/ZwkY=",
+        "lastModified": 1797631142,
+        "narHash": "sha256-c9rrvbLgGgexQwot/5DPVymKy+qTZk0YuGo+g38OV9I=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "e101d9a9c6366e12006d2e540d8491b6396fe568",
+        "rev": "6249d08823f93dc35cb6fdfaeab58acce9de216a",
         "type": "github"
       },
       "original": {
@@ -211,11 +211,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797490543,
-        "narHash": "sha256-esWfXv7dCWgXTzc449lqOqjCD29fgSZh0mUKUiI81lA=",
+        "lastModified": 1797619852,
+        "narHash": "sha256-uv9KXuvoxMy1tKPeR46zsC0hDvaE2w7+R/U9n/w44Yc=",
         "owner": "Jovian-Experiments",
         "repo": "Jovian-NixOS",
-        "rev": "6745d2b0087e9ad23f5eb309c3244681695d409a",
+        "rev": "e986ae1a97fda5b89dbbebc462393d34009ba385",
         "type": "github"
       },
       "original": {
@@ -364,11 +364,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1797546889,
-        "narHash": "sha256-SCGy5jqG7LPgn6HVnpUTxyGM+9OFdYkVnOxq9+skHxs=",
+        "lastModified": 1797605364,
+        "narHash": "sha256-pN1sRBWTUpv52+szPmOOZxYCsMLw4P0YRe8xHTCLvjU=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "5bc09b9252463ac0b9195e3f841f3cd4588585ab",
+        "rev": "560dc1c6306062d84466440bc4fc058d2d962189",
         "type": "github"
       },
       "original": {
@@ -390,11 +390,11 @@
         "nixpkgs-x86_64-darwin": "nixpkgs-x86_64-darwin"
       },
       "locked": {
-        "lastModified": 1797520328,
-        "narHash": "sha256-9fjKXB0zq8iS9AK3mY1oLvOJzz97a4zyC/TIap5ST5k=",
+        "lastModified": 1797606406,
+        "narHash": "sha256-HZUCzsxGAR+kjgf+Bw3DKF8+IcjhzCMGbpb7tngKk5o=",
         "owner": "lukasl-dev",
         "repo": "pi.nix",
-        "rev": "8903242f705fe2e749d72836f2104d075c724410",
+        "rev": "955fa886177bffce6c1688f3719d8a3439ed0642",
         "type": "github"
       },
       "original": {
@@ -410,10 +410,10 @@
         ]
       },
       "locked": {
-        "lastModified": 1797550113,
-        "narHash": "sha256-h/H3N7vi1E0L+jrIEOTjDgeClHqxgVjyFEsTuEClseo=",
+        "lastModified": 1797632996,
+        "narHash": "sha256-SMdQzzUdTzfDqIBzEzLIjv4Ov2EffjWd/eG7rGk1rOc=",
         "type": "tarball",
-        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.0.2-snapshot.3443.tar.gz"
+        "url": "https://pkgs.superlogical.com/rex/nix/snapshot/1.1.0-snapshot.3518.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -441,11 +441,11 @@
     "spotx-bash": {
       "flake": false,
       "locked": {
-        "lastModified": 1797538889,
-        "narHash": "sha256-oEXqXG+vtpuDE2/jB4t/C0MWmzJnGOloTZLfphLu89E=",
+        "lastModified": 1797627482,
+        "narHash": "sha256-TGnhbr1aaL3Vod0oqTSMYmdsYMC8XBFh6glYJHnRRng=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Bash",
-        "rev": "3d087c0fcf430b3bbdb7dd0380ea5d6cdadc91fa",
+        "rev": "99318c57109d52b75577ac16986f161c49719d9e",
         "type": "github"
       },
       "original": {
@@ -463,11 +463,11 @@
         "spotx-bash": "spotx-bash"
       },
       "locked": {
-        "lastModified": 1797545417,
-        "narHash": "sha256-oLExicCuF78WmVPJmyMWNpHoJcoCG+rxYB5wbfVsxMs=",
+        "lastModified": 1797631378,
+        "narHash": "sha256-NmNrk5/+VMI6Hhc9+6tiN7K2HqHdWVOsqiuYM194dA0=",
         "owner": "SpotX-Official",
         "repo": "SpotX-Nix",
-        "rev": "28d9969b0e5b22c08963cf42071d52220ad802a4",
+        "rev": "95a72692797819598f2b0fac751ed969671284ee",
         "type": "github"
       },
       "original": {
@@ -501,11 +501,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797568368,
-        "narHash": "sha256-Cbq4gm8kcGP1zXOfedLefMeJ7kOS9Btjrz+DOwEXJxw=",
+        "lastModified": 1797570097,
+        "narHash": "sha256-sTEiZoOLWgeV2o/sI+IB9rQnwnqDAyHivCzmrp161UI=",
         "owner": "kekeqwq",
         "repo": "surface.nix",
-        "rev": "c0af5e3b58ccf7ce217db46bd12fa0e7080970cf",
+        "rev": "5a7a35127b88fe00c3edcbc391102e8c257b1a5f",
         "type": "github"
       },
       "original": {

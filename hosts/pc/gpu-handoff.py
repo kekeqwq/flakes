@@ -813,47 +813,59 @@ def control_reply(client, action, ident=None):
     )
 
 
+def windows_channel_state():
+    xml = ET.fromstring(virsh("dumpxml", GUEST, readonly=True))
+    channels = [
+        c
+        for c in xml.findall("devices/channel")
+        if c.find("target") is not None and c.find("target").get("name") == CONTROL_NAME
+    ]
+    require(
+        len(channels) == 1
+        and channels[0].get("type") == "unix"
+        and channels[0].find("source") is not None
+        and channels[0].find("source").get("path") == str(CONTROL_SOCKET),
+        "unverified Windows control channel",
+    )
+    return xml.findtext("uuid"), channels[0].find("target").get("state")
+
+
 @contextlib.contextmanager
 def windows_control_connection(*, wait=False):
     require(vm_state() == "running", "Windows control requires a running guest")
-    end = time.monotonic() + (105 if wait else 1)
-    while True:
-        xml = ET.fromstring(virsh("dumpxml", GUEST, readonly=True))
-        channels = [
-            c
-            for c in xml.findall("devices/channel")
-            if c.find("target") is not None
-            and c.find("target").get("name") == CONTROL_NAME
-        ]
-        require(
-            len(channels) == 1
-            and channels[0].get("type") == "unix"
-            and channels[0].find("source").get("path") == str(CONTROL_SOCKET),
-            "unverified Windows control channel",
-        )
-        if (
-            CONTROL_SOCKET.is_socket()
-            and channels[0].find("target").get("state") == "connected"
-        ):
-            break
-        require(
-            time.monotonic() < end,
-            "Windows control agent is not connected; use the VGA console",
-        )
-        time.sleep(1)
-    st = CONTROL_SOCKET.lstat()
+    uuid, _ = windows_channel_state()
+    require(bool(uuid), "Windows control guest identity missing")
     uid = pwd.getpwnam("qemu-libvirtd").pw_uid
+    st = CONTROL_SOCKET.lstat()
     require(
         stat.S_ISSOCK(st.st_mode) and st.st_uid == uid,
         "unexpected Windows control socket owner",
     )
+    # A Windows vioserial read may return EOF while the host side is closed.
+    # Connect first and keep that peer alive while Windows opens its end.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as con:
         con.settimeout(4)
         con.connect(str(CONTROL_SOCKET))
-        _, peer, _ = struct.unpack(
+        pid, peer, _ = struct.unpack(
             "3i", con.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
         )
-        require(peer == uid, "unexpected Windows control peer")
+        require(pid > 1 and peer == uid, "unexpected Windows control peer")
+        end = time.monotonic() + (105 if wait else 15)
+        while True:
+            current, state = windows_channel_state()
+            now = CONTROL_SOCKET.lstat()
+            require(
+                current == uuid
+                and (now.st_dev, now.st_ino, now.st_uid) == (st.st_dev, st.st_ino, uid),
+                "Windows control guest or socket changed",
+            )
+            if state == "connected":
+                break
+            require(
+                time.monotonic() < end,
+                "Windows control agent is not connected; use the VGA console",
+            )
+            time.sleep(0.25)
         yield con
 
 
