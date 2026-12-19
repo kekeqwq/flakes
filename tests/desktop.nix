@@ -151,9 +151,16 @@ assert c.home-manager.users.keke.programs.zoxide.enableFishIntegration;
 assert !c.my.sunshine.enable && !off.my.sunshine.enable;
 assert !off.services.sunshine.enable;
 assert deck.config.my.sunshine.enable && deck.config.my.sunshine.proxy;
-assert deck.config.my.sunshine.capture == "DP-1";
-assert deck.config.services.sunshine.settings.output_name == "DP-1";
-assert deck.config.services.sunshine.settings.capture == "kms";
+assert !c.my.sunshine.virtual && !off.my.sunshine.virtual;
+assert !(c.systemd.services ? sunshine-virtual-display);
+assert !(off.systemd.services ? sunshine-virtual-display);
+assert deck.config.my.sunshine.virtual && !deck.config.services.sunshine.capSysAdmin;
+assert deck.config.services.sunshine.settings.output_name == "Virtual-1";
+assert deck.config.services.sunshine.settings.capture == "wlr";
+assert deck.config.services.sunshine.settings.encoder == "vaapi";
+assert deck.config.services.sunshine.package.strictVirtualOutput;
+assert deck.config.systemd.services.sunshine-virtual-display.serviceConfig.Type == "oneshot";
+assert deck.config.my.desktop.niri.patches == [ ];
 assert !(c.services.nginx.virtualHosts ? sunshine-proxy);
 assert
   deck.config.services.nginx.virtualHosts.sunshine-proxy.locations."/".proxyPass

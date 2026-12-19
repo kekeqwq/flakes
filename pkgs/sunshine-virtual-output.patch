@@ -1,0 +1,72 @@
+Keep virtual-only Wayland capture strict at enumeration and stream creation.
+
+--- a/src/platform/linux/wlgrab.cpp
++++ b/src/platform/linux/wlgrab.cpp
+@@ -16,6 +16,8 @@
+ using namespace std::literals;
+
+ namespace wl {
++  // This package variant is only installed by my.sunshine.virtual.
++  static constexpr auto virtual_output = "Virtual-1"sv;
+   static int env_width;
+   static int env_height;
+
+@@ -59,7 +61,7 @@
+      * @param config Configuration values to apply.
+      * @return 0 on success; nonzero or negative platform status on failure.
+      */
+-    int init(platf::mem_type_e hwdevice_type, const std::string &display_name, const ::video::config_t &config) {
++    int init(platf::mem_type_e hwdevice_type, const std::string & /* display_name */, const ::video::config_t &config) {
+       // calculate frame interval we should capture at
+       delay = ::video::capture_frame_interval(config);
+       const AVRational fps = ::video::framerate_to_rational(config);
+@@ -96,26 +98,20 @@
+       }
+       display.roundtrip();
+
+-      auto monitor = interface.monitors[0].get();
+-
+-      if (!display_name.empty()) {
+-        // Match by xdg_output name first (stable across hotplug, e.g.
+-        // "eDP-1", "HEADLESS-2"). Fall back to numeric index for
+-        // backward compatibility with existing configs.
+-        bool matched = false;
+-        for (auto &m : interface.monitors) {
+-          if (m->name == display_name) {
+-            monitor = m.get();
+-            matched = true;
+-            break;
++      // Never fall back to a physical output after hotplug or a capture retry.
++      monitor_t *monitor = nullptr;
++      for (auto &m : interface.monitors) {
++        if (m->name == virtual_output) {
++          if (monitor) {
++            BOOST_LOG(error) << "[wlgrab] Multiple Virtual-1 outputs"sv;
++            return -1;
+           }
++          monitor = m.get();
+         }
+-        if (!matched) {
+-          auto streamedMonitor = util::from_view(display_name);
+-          if (streamedMonitor >= 0 && streamedMonitor < interface.monitors.size()) {
+-            monitor = interface.monitors[streamedMonitor].get();
+-          }
+-        }
++      }
++      if (!monitor) {
++        BOOST_LOG(error) << "[wlgrab] No Virtual-1 output"sv;
++        return -1;
+       }
+
+       output = monitor->output;
+@@ -570,7 +566,9 @@
+
+       BOOST_LOG(info) << "[wlgrab] Monitor " << x << " is "sv << monitor->name << ": "sv << monitor->description;
+
+-      display_names.emplace_back(monitor->name.empty() ? std::to_string(x) : monitor->name);
++      if (monitor->name == virtual_output) {
++        display_names.emplace_back(monitor->name);
++      }
+     }
+
+     BOOST_LOG(info) << "[wlgrab] --------- End of Wayland monitor list ---------"sv;

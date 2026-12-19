@@ -71,10 +71,9 @@
   # Proxy is on unless set false. The first web UI visit creates the account.
   my.sunshine = {
     enable = true;
-    capture = "DP-1";
+    virtual = true;
     settings = {
       sunshine_name = "deck";
-      capture = "kms";
       encoder = "vaapi";
       adapter_name = "/dev/dri/renderD128";
       hevc_mode = 1;

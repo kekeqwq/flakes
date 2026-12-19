@@ -64,10 +64,18 @@ let
             (builtins.readFile ./niri/config.kdl)
       )
     );
+  niriPatches = config.my.desktop.niri.patches;
+  upstreamNiri =
+    if niriPatches == [ ] then
+      pkgs.niri
+    else
+      pkgs.niri.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ niriPatches;
+      });
   # Both complete variants include the host's existing output layout and binds.
   checkedNiriConfig =
     mode:
-    pkgs.runCommand "niri-${mode}-config.kdl" { nativeBuildInputs = [ pkgs.niri ]; } ''
+    pkgs.runCommand "niri-${mode}-config.kdl" { nativeBuildInputs = [ upstreamNiri ]; } ''
       niri validate -c ${niriConfig mode}
       cp ${niriConfig mode} "$out"
     '';
@@ -352,7 +360,10 @@ in
 
   programs.niri = {
     enable = true;
-    package = import ./niri/session-package.nix { inherit pkgs; };
+    package = import ./niri/session-package.nix {
+      inherit pkgs;
+      upstream = upstreamNiri;
+    };
   };
   # Validate again before Home Manager changes any files.
   myuser.hm.home.activation.validateNiriConfig = {

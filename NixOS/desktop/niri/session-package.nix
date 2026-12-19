@@ -1,13 +1,13 @@
-{ pkgs }:
-let
-  upstream = pkgs.niri;
-in
+{
+  pkgs,
+  upstream ? pkgs.niri,
+}:
 pkgs.symlinkJoin {
   name = "niri-${upstream.version}-explicit-session-env";
   inherit (upstream) version;
   paths = [ upstream ];
   nativeBuildInputs = [ pkgs.python3 ];
-  # Keep the cached compositor binary/units; do not rebuild Rust for a shell fix.
+  # Reuse the selected compositor binary and units for this shell fix.
   postBuild = ''
     rm "$out/bin/niri-session"
     python3 ${./patch-session.py} ${upstream}/bin/niri-session "$out/bin/niri-session" ${pkgs.bash}/bin/bash

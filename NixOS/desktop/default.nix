@@ -25,6 +25,11 @@
         internal = true;
       };
     };
+    niri.patches = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      description = "Optional host-specific Niri source patches, used by the session and config validator.";
+    };
     niri.outputs = lib.mkOption {
       type = lib.types.lines;
       default = "";

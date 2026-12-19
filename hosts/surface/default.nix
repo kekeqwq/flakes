@@ -11,7 +11,6 @@ in
 {
   imports = [
     ../../NixOS/desktop/baseline.nix
-    ./sunshine-output.nix
     ./storage.nix
     ./steam-arm64.nix
     inputs.surface.nixosModules.default
@@ -78,6 +77,15 @@ in
   my.desktop.battery.device = "BAT1";
   my.desktop.performance.thermalZonePattern = "cpu[0-9].*-thermal|cpuss[0-9].*-thermal";
   my.desktop.niri.outputs = config.surface.devices.denali.niriOutputs;
+  # Opt in to the already-tested patch only on this OLED host.
+  my.desktop.niri.patches = [
+    (
+      assert
+        pkgs.niri.version == "26.04"
+        && pkgs.niri.src.outputHash == "sha256-ehSMsSpE+0k8r+2Vseu8kangsYxToZv3vinynsDp9zs=";
+      "${inputs.surface}/pkgs/patches/denali-niri-lock-replug-check.patch"
+    )
+  ];
   my.desktop.niri.touchOutput = "eDP-1";
   # Crossing from the 1x DP output back to the 2x OLED flashed on Gen 55.
   # Composite the cursor on this host; keep 120 Hz and direct scanout eligible.
@@ -88,9 +96,9 @@ in
     }
   ''
   + (import ./lid-display.nix { inherit pkgs; });
-  # Stream the physical external display without creating a virtual output.
   my.sunshine = {
     enable = true;
+    virtual = true;
     proxy = false;
     settings.sunshine_name = "surface";
   };
@@ -181,5 +189,6 @@ in
   # to ~361 MiB used and ~527 MiB free, leaving room for one staged ~56 MiB
   # UKI. Recheck the last booted generation is still selectable before each
   # deployment, and raise this further only after redoing that arithmetic.
-  boot.loader.systemd-boot.configurationLimit = 4;
+  # Keep the four existing bootable generations (52–55) through this switch.
+  boot.loader.systemd-boot.configurationLimit = 5;
 }

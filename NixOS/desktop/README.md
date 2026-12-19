@@ -184,7 +184,7 @@ procedure; fullscreen alone is deliberately not an idle exemption.
 
 - `niri/config.kdl` is the main template. Home Manager installs a read-only store symlink at `~/.config/niri/config.kdl` and replaces older hand-edited copies.
 - Displays are per instance: each host sets `my.desktop.niri.outputs` (for example, Deck reads `hosts/deck/outputs.kdl`). It is concatenated before `niri.extraConfig` and the shared template at build time: there are **no runtime includes**. The old `~/Downloads/deck.kdl` is no longer used and is left untouched as a backup.
-- The AVerMedia capture card and PNP(LTM) LCD have EDID-specific profiles. A DP-1 fallback keeps replacement displays (including Ugreen/SAMZHE) at `(0,0)`, 1920×1080 at 60 Hz, so hotplug does not shift Sunshine's input coordinates. The internal LCD uses `transform "normal"` and scale 1.5: the kernel's built-in 270° panel orientation already makes it landscape. Copying the effective transform reported by `niri msg outputs` back into the configuration would rotate it twice.
+- The AVerMedia capture card and PNP(LTM) LCD retain their EDID-specific profiles for optional use on Deck. The internal LCD uses `transform "normal"` and scale 1.5: the kernel's built-in 270° panel orientation already makes it landscape. Copying the effective transform reported by `niri msg outputs` back into the configuration would rotate it twice.
 - The exact complete installed configuration is validated during the build and again before Home Manager activation. Invalid keybindings stop activation before files are replaced.
 - Change permanent display settings in `hosts/deck/outputs.kdl` and rebuild. `switchscreen` only toggles eDP-1 at runtime through niri IPC; it never edits the managed configuration.
 - Waybar and swaybg are started **only by user systemd services**. Do not additionally start them from niri, a shell, or XDG autostart. The default niri fallback configuration starts another Waybar if the main configuration cannot load.
@@ -215,9 +215,44 @@ The service is independent of a graphical login.
 Pi reproducibility covers installed plugins/dependencies, not account/model/
 provider/failover state. Codex CLI and Zsh configuration are retired.
 
+## Virtual Sunshine output
+
+Surface and Deck opt in with `my.sunshine.virtual = true`. The Linux desktop
+module loads the kernel's software-only VKMS driver (building just its module
+against the selected kernel ABI if the kernel does not already provide it).
+It does not replace the display GPU, inject EDID, change the internal panel
+configuration, or require a USB-C dock or dummy plug. Niri requests a separate
+1920×1080 at 60 Hz `Virtual-1` with scale 1, to the left of the physical layout.
+Move a window/workspace there to stream it instead of mirroring the built-in
+screen. On Surface, a successfully enabled virtual output counts as an
+external output for Niri's lid logic; the sole-panel helper must not turn it off.
+
+Sunshine starts in the **Niri desktop**, captures `Virtual-1` through Wayland
+screencopy without a portal chooser or `CAP_SYS_ADMIN`, and does not fall back
+to a physical output. Deck still uses VA-API encoding and retains Jovian's
+existing login/game-mode selector. Enter Desktop Mode for this service;
+this does not configure a virtual monitor for the separate Gamescope session.
+
+After pulling and switching locally, start a fresh Niri session if the old
+compositor is still running. In its terminal, check:
+
+```sh
+systemctl status sunshine-virtual-display.service --no-pager
+niri msg outputs
+systemctl --user status sunshine.service --no-pager
+```
+
+Look for a live `Virtual-1` at 1920×1080 and the ordinary eDP output. Verify in
+Moonlight that an application placed on `Virtual-1` appears and input works.
+Check lock and local input as separate steps. Configuration evaluation cannot
+prove that the graphics driver imports the VKMS buffers or that frames reach
+Moonlight. To revert, select the previous system generation or turn off
+`my.sunshine.virtual` and set the desired physical capture policy explicitly;
+a VKMS module already loaded is not force-unloaded during a switch.
+
 ## Sunshine on Deck
 
-- Uses KMS capture of DP-1 with VA-API encoding, not the desktop portal. No screen-selection dialog is needed.
+- No change to pairing, audio policy, VA-API device, or controller policy.
 - Moonlight device pairing and portal screen consent are independent. The official client requires a pinned server certificate, so disabling pairing only on Sunshine is insufficient.
 - Trusted clients remain in the private `~/.config/sunshine/sunshine_state.json`; certificates and keys must never be committed to Nix/Git. Exactly one enabled record per client certificate is required by the pinned Sunshine version.
 - On the Mac, Moonlight defaults to relative/captured mouse mode. Its historical preference key is `mouseacceleration` (false); this key actually controls absolute remote-desktop mouse mode. Use Ctrl+Option+Shift+Z to release captured input, and click in the stream to capture again.

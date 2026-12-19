@@ -84,7 +84,8 @@ assert builtins.all (
   name: !(lib.hasPrefix "sp11-fullio-" name || lib.hasPrefix "fullio-audio-" name)
 ) names;
 assert cfg.hardware.deviceTree.name == "qcom/x1e80100-microsoft-denali-oled.dtb";
-assert cfg.my.desktop.niri.outputs == cfg.surface.devices.denali.niriOutputs;
+assert lib.hasInfix cfg.surface.devices.denali.niriOutputs cfg.my.desktop.niri.outputs;
+assert lib.hasInfix ''output "Virtual-1"'' cfg.my.desktop.niri.outputs;
 assert lib.hasInfix "disable-cursor-plane" cfg.my.desktop.niri.extraConfig;
 assert lib.hasInfix "lid-close { spawn " cfg.my.desktop.niri.extraConfig;
 assert lib.hasInfix "lid-open { spawn " cfg.my.desktop.niri.extraConfig;
@@ -187,9 +188,17 @@ assert lib.all (opt: builtins.elem opt cfg.boot.initrd.luks.devices.cryptroot.cr
   "tries=0"
 ];
 assert cfg.services.sunshine.enable && !cfg.my.sunshine.proxy;
-assert !(cfg.services.sunshine.settings ? output_name);
-assert lib.hasInfix "sunshine-output.py" cfg.systemd.user.services.sunshine.serviceConfig.ExecStart;
-assert builtins.elem "xdg-desktop-portal.service" cfg.systemd.user.services.sunshine.after;
+assert cfg.my.sunshine.virtual && !cfg.services.sunshine.capSysAdmin;
+assert cfg.services.sunshine.settings.output_name == "Virtual-1";
+assert cfg.services.sunshine.settings.capture == "wlr";
+assert cfg.services.sunshine.package.strictVirtualOutput;
+assert cfg.systemd.services.sunshine-virtual-display.serviceConfig.Type == "oneshot";
+assert builtins.elem "niri.service" cfg.systemd.user.services.sunshine.partOf;
+assert lib.hasInfix "sunshine-virtual-ready"
+  cfg.systemd.user.services.sunshine.serviceConfig.ExecStartPre;
+assert
+  map builtins.baseNameOf cfg.my.desktop.niri.patches == [ "denali-niri-lock-replug-check.patch" ];
+assert cfg.boot.loader.systemd-boot.configurationLimit >= 5;
 assert nativeTouch && cfg.my.desktop.niri.touchOutput == "eDP-1";
 assert cfg.services.sunshine.settings.upnp == "disabled";
 assert !(cfg.services.nginx.virtualHosts ? sunshine-proxy);
@@ -233,10 +242,10 @@ pkgs.runCommand "surface-formal-desktop-boundaries"
   ''
     bash ${./surface-initrd-cover.sh} ${cfg.system.build.initialRamdisk}/initrd
     bash ${./surface-cryptroot-attach.sh} ${../NixOS/server/luks-attach-with-recovery.sh}
-    python3 ${./sunshine-output.py} ${../hosts/surface/sunshine-output.py}
     python3 -IB ${./surface-lid.py} ${../hosts/surface/lid-display.py}
     # Check the validated files actually loaded by both appearance modes.
     for kdl in ${appearance.light."niri.kdl"} ${appearance.dark."niri.kdl"}; do
+      test "$(grep -Ec '^output "Virtual-1"' "$kdl")" -eq 1
       test "$(grep -Ec '^[[:space:]]*disable-cursor-plane[[:space:]]*$' "$kdl")" -eq 1
       for edge in close open; do
         test "$(grep -Ec "^[[:space:]]*lid-$edge " "$kdl")" -eq 1
