@@ -1245,42 +1245,82 @@ def candidate(
     return ET.tostring(doc)
 
 
-def control_reply(client, action, ident=None):
+def send_control(client, action, ident):
+    request = {"version": 1, "id": ident, "action": action}
+    client.settimeout(4)
+    try:
+        client.sendall((json.dumps(request) + "\n").encode("ascii"))
+    except OSError as exc:
+        raise Refused(f"Windows {action} send unconfirmed; do not repeat") from exc
+
+
+def check_control_reply(client, action, ident, deadline):
     expected = {
         "ready": "ready",
         "start": "stream-started",
         "prepare": "gpu-disabled",
         "shutdown": "shutdown-requested",
     }
-    ident = ident or secrets.token_hex(16)
-    client.sendall(
-        (json.dumps({"version": 1, "id": ident, "action": action}) + "\n").encode(
-            "ascii"
-        )
-    )
     reply = b""
-    deadline = time.monotonic() + 30
+    timeout = f"Windows {action} reply timed out; do not repeat"
+    disconnected = f"Windows control disconnected during {action}; do not repeat"
     while b"\n" not in reply and len(reply) < 2048:
         remaining = deadline - time.monotonic()
-        require(remaining > 0, "Windows control reply timed out")
+        require(remaining > 0, timeout)
         client.settimeout(remaining)
-        part = client.recv(2048 - len(reply))
-        require(
-            part, "Windows control disconnected; do not repeat an unconfirmed request"
-        )
+        try:
+            part = client.recv(2048 - len(reply))
+        except TimeoutError as exc:
+            raise Refused(timeout) from exc
+        except OSError as exc:
+            raise Refused(disconnected) from exc
+        require(part, disconnected)
         reply += part
     require(
         reply.endswith(b"\n") and reply.count(b"\n") == 1,
-        "invalid Windows control response frame",
+        f"invalid Windows {action} response frame",
     )
     try:
         response = json.loads(reply)
     except (ValueError, UnicodeError) as exc:
-        raise Refused("invalid Windows control response") from exc
+        raise Refused(f"invalid Windows {action} response") from exc
     require(
         response == {"version": 1, "id": ident, "status": expected[action]},
         f"Windows did not verify {action}; no fallback",
     )
+
+
+def control_reply(client, action, ident=None):
+    # Never replay a command that can change a device, service or power state.
+    ident = ident or secrets.token_hex(16)
+    send_control(client, action, ident)
+    check_control_reply(client, action, ident, time.monotonic() + 30)
+
+
+def wait_for_windows_agent(client, connected):
+    # OVMF can open a named virtio port and then reset its queues on
+    # ExitBootServices. Only a correlated reply proves that KekeVPC is there.
+    deadline = time.monotonic() + 105
+    probe = None
+    while True:
+        online = connected()
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "Windows ready timed out; GPU start not sent")
+        if online and probe is None:
+            probe = secrets.token_hex(16)
+            send_control(client, "ready", probe)
+        elif not online and probe is not None:
+            # Only a guest port close before the first reply byte permits a
+            # fresh read-only probe on reopen. Never reconnect the host socket.
+            print("Boot port closed before ready; waiting for KekeVPC.", flush=True)
+            probe = None
+        if select.select([client], [], [], min(0.25, remaining))[0]:
+            require(
+                probe is not None, "unexpected Windows control data or EOF before ready"
+            )
+            check_control_reply(client, "ready", probe, deadline)
+            require(connected(), "Windows port closed after ready; GPU start not sent")
+            return
 
 
 def windows_channel_state():
@@ -1301,7 +1341,7 @@ def windows_channel_state():
 
 
 @contextlib.contextmanager
-def windows_control_connection(*, wait=False):
+def windows_control_connection(*, startup=False):
     require(vm_state() == "running", "Windows control requires a running guest")
     uuid, _ = windows_channel_state()
     require(bool(uuid), "Windows control guest identity missing")
@@ -1320,8 +1360,8 @@ def windows_control_connection(*, wait=False):
             "3i", con.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
         )
         require(pid > 1 and peer == uid, "unexpected Windows control peer")
-        end = time.monotonic() + (105 if wait else 15)
-        while True:
+
+        def connected():
             current, state = windows_channel_state()
             now = CONTROL_SOCKET.lstat()
             require(
@@ -1329,13 +1369,20 @@ def windows_control_connection(*, wait=False):
                 and (now.st_dev, now.st_ino, now.st_uid) == (st.st_dev, st.st_ino, uid),
                 "Windows control guest or socket changed",
             )
-            if state == "connected":
-                break
             require(
-                time.monotonic() < end,
+                state in ("connected", "disconnected"), "unknown Windows port state"
+            )
+            return state == "connected"
+
+        if startup:
+            wait_for_windows_agent(con, connected)
+        else:
+            # The ready preflight requires Sunshine stopped, not true on get.
+            wait_for(
+                connected,
+                15,
                 "Windows control agent is not connected; use the VGA console",
             )
-            time.sleep(0.25)
         yield con
 
 
@@ -1902,8 +1949,11 @@ def drop(*, force=False, detach_only=False):
                 print(
                     "Waiting for Windows boot and the GPU/Sunshine service.", flush=True
                 )
-                with windows_control_connection(wait=True) as con:
-                    control_reply(con, "ready")
+                with windows_control_connection(startup=True) as con:
+                    print(
+                        "KekeVPC ready; requesting AMD GPU enable and Sunshine start.",
+                        flush=True,
+                    )
                     control_reply(con, "start")
                 print(
                     "Windows verified GPU enable and Sunshine service start; verify Moonlight separately.",
@@ -2185,16 +2235,24 @@ def get_gpu(*, force=False, park=False, unprobe=False):
             verify_runtime_xml(
                 virsh("dumpxml", "--inactive", GUEST, readonly=True), split=True
             )
-    automated = marker.get("windows_control", False)
-    if automated and state == "running":
+    automated = marker.get("windows_control") is True
+    if state == "running":
+        require(automated, "no Windows GPU disable channel; refusing ACPI shutdown")
         submitted = GATE.with_name("windows-shutdown-submitted")
         require(
             not submitted.exists(),
             "Windows shutdown already submitted; inspect, do not repeat",
         )
         with windows_control_connection() as con:
+            # Even after a failed drop or manual enable, require a fresh disable
+            # acknowledgement on this connection before requesting shutdown.
+            print("Requesting Sunshine stop and AMD GPU disable.", flush=True)
             ident = secrets.token_hex(16)
             control_reply(con, "prepare", ident)
+            print(
+                "Windows verified AMD GPU disabled; requesting normal shutdown.",
+                flush=True,
+            )
             with submitted.open("x") as receipt:
                 receipt.write(ident)
             control_reply(con, "shutdown", ident)
@@ -2203,13 +2261,11 @@ def get_gpu(*, force=False, park=False, unprobe=False):
             150,
             "Windows shutdown did not complete; no force-off or PCI probe sent",
         )
-    elif automated:
+    else:
         require(
             state == "shut off",
             "Windows is transitioning; no fallback ACPI or PCI probe sent",
         )
-    else:
-        shutdown_guest(state)
     if "host_arc" in marker:
         restore_arc(marker["host_arc"])
     if split:

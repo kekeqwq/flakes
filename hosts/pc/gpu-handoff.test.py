@@ -662,18 +662,16 @@ class HandoffTests(unittest.TestCase):
         ):
             fn(plan)
 
-    def test_host_socket_stays_open_while_guest_port_connects(self):
+    def control_socket(self, *states):
         import stat
         import struct
         from types import SimpleNamespace
-        from unittest.mock import Mock
 
-        join = api["windows_control_connection"]
         peer = Mock()
         peer.__enter__ = Mock(return_value=peer)
         peer.__exit__ = Mock(return_value=False)
         peer.getsockopt.return_value = struct.pack("3i", 523, 301, 301)
-        transitions = iter(["disconnected", "disconnected", "connected"])
+        transitions = iter(states)
         observed = []
 
         def channel():
@@ -684,62 +682,191 @@ class HandoffTests(unittest.TestCase):
         endpoint.lstat.return_value = SimpleNamespace(
             st_mode=stat.S_IFSOCK, st_uid=301, st_dev=1, st_ino=2
         )
-        with (
-            patch.dict(
-                join.__wrapped__.__globals__,
-                {
-                    "CONTROL_SOCKET": endpoint,
-                    "vm_state": lambda: "running",
-                    "windows_channel_state": channel,
-                    "pwd": SimpleNamespace(
-                        getpwnam=lambda _: SimpleNamespace(pw_uid=301)
-                    ),
-                },
-            ),
-            patch("socket.socket", return_value=peer),
-            patch("socket.SO_PEERCRED", 17, create=True),
-            patch("time.sleep"),
-            join() as con,
-        ):
+        self.env.update(
+            CONTROL_SOCKET=endpoint,
+            vm_state=lambda: "running",
+            windows_channel_state=channel,
+            pwd=SimpleNamespace(getpwnam=lambda _: SimpleNamespace(pw_uid=301)),
+        )
+        self.enterContext(patch("socket.socket", return_value=peer))
+        self.enterContext(patch("socket.SO_PEERCRED", 17, create=True))
+        return peer, observed
+
+    def test_host_socket_stays_open_while_guest_port_connects(self):
+        peer, observed = self.control_socket(
+            "disconnected", "disconnected", "connected"
+        )
+        with patch("time.sleep"), api["windows_control_connection"]() as con:
             self.assertIs(con, peer)
         self.assertEqual(observed, [False, True, True])
         peer.connect.assert_called_once()
+        peer.sendall.assert_not_called()  # get must work with Sunshine already running
+
+    @staticmethod
+    def ack(ident, status):
+        data = {"version": 1, "id": ident, "status": status}
+        return (json.dumps(data) + "\n").encode()
+
+    def test_boot_port_reset_reprobes_only_ready_then_starts_once(self):
+        peer, _ = self.control_socket(
+            "disconnected",
+            "connected",  # firmware
+            "connected",
+            "disconnected",  # ExitBootServices
+            "connected",  # KekeVPC
+            "connected",
+        )
+        firmware, agent, start = (c * 32 for c in "abc")
+        ready = self.ack(agent, "ready")
+        peer.recv.side_effect = [
+            ready[:5],
+            ready[5:],
+            self.ack(start, "stream-started"),
+        ]
+        with (
+            patch("secrets.token_hex", side_effect=[firmware, agent, start]),
+            patch("select.select", side_effect=[([], [], [])] * 3 + [([peer], [], [])]),
+            api["windows_control_connection"](startup=True) as con,
+        ):
+            api["control_reply"](con, "start")
+        peer.connect.assert_called_once()
+        sent = [json.loads(c.args[0]) for c in peer.sendall.call_args_list]
+        self.assertEqual(
+            [(m["action"], m["id"]) for m in sent],
+            [("ready", firmware), ("ready", agent), ("start", start)],
+        )
+
+    def test_boot_silence_is_not_a_reset_and_flapping_does_not_extend_deadline(self):
+        for states, probes in (([True] * 5, 1), ([True, False, True, False, True], 2)):
+            peer = Mock()
+            with (
+                self.subTest(states=states),
+                patch("time.monotonic", side_effect=[0, 1, 29, 55, 99, 105]),
+                patch("select.select", return_value=([], [], [])),
+                self.assertRaisesRegex(Refused, "ready timed out; GPU start not sent"),
+            ):
+                api["wait_for_windows_agent"](peer, Mock(side_effect=states))
+            self.assertEqual(peer.sendall.call_count, probes)
+            for c in peer.sendall.call_args_list:
+                self.assertEqual(json.loads(c.args[0])["action"], "ready")
+
+    def test_boot_rejects_stale_failed_partial_or_disconnected_ready(self):
+        ident = "a" * 32
+        for parts in (
+            [self.ack("b" * 32, "ready")],
+            [self.ack(ident, "failed")],
+            [b"{", TimeoutError()],
+            [b""],
+            [self.ack(ident, "ready")],  # guest port closed after reply
+        ):
+            peer = Mock()
+            peer.recv.side_effect = parts
+            with (
+                self.subTest(parts=parts),
+                patch("secrets.token_hex", return_value=ident),
+                patch("select.select", return_value=([peer], [], [])),
+                self.assertRaises(Refused),
+            ):
+                api["wait_for_windows_agent"](peer, Mock(side_effect=[True, False]))
+            peer.sendall.assert_called_once()
+
+    def test_boot_checks_same_socket_before_accepting_agent(self):
+        peer, _ = self.control_socket("disconnected", "connected", "connected")
+        ident = "a" * 32
+        peer.recv.return_value = self.ack(ident, "ready")
+        stat = self.env["CONTROL_SOCKET"].lstat
+        replaced = Mock(st_dev=1, st_ino=99, st_uid=301)
+        stat.side_effect = [stat.return_value, stat.return_value, replaced]
+        with (
+            patch("secrets.token_hex", return_value=ident),
+            patch("select.select", return_value=([peer], [], [])),
+            self.assertRaisesRegex(Refused, "socket changed"),
+            api["windows_control_connection"](startup=True),
+        ):
+            self.fail("socket replaced before start")
+        peer.sendall.assert_called_once()
+
+    def test_control_timeouts_name_the_operation_and_never_replay_it(self):
+        for action in ("start", "prepare", "shutdown"):
+            peer = Mock()
+            peer.recv.side_effect = TimeoutError
+            with (
+                self.subTest(action=action),
+                self.assertRaisesRegex(Refused, f"{action} reply timed out"),
+            ):
+                api["control_reply"](peer, action)
+            peer.sendall.assert_called_once()
+
+    def test_get_needs_fresh_gpu_disabled_before_shutdown_or_pci_return(self):
+        import contextlib
+
+        marker = {"uuid": "fixture", "split_pci": True, "bridge_pm": {}}
+        peer = Mock()
+        self.env.update(
+            vm_state=lambda: "running",
+            virsh=lambda *a, **k: XML,
+            verify_runtime_xml=Mock(),
+            drivers=lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+            assert_bridge_power_held=Mock(),
+            windows_control_connection=lambda: contextlib.nullcontext(peer),
+            shutdown_guest=self.fail,
+            console_stop=self.fail,
+            finish_split_pci_return=self.fail,
+        )
+        self.gate.write_text(json.dumps(marker))
+        with self.assertRaisesRegex(Refused, "refusing ACPI"):
+            api["get_gpu"]()
+        peer.sendall.assert_not_called()
+        self.gate.write_text(json.dumps(marker | {"windows_control": True}))
+        submitted = self.root / "windows-shutdown-submitted"
+        ident = "a" * 32
+        self.enterContext(patch("secrets.token_hex", return_value=ident))
+        for failure in (
+            self.ack(ident, "failed"),
+            self.ack("b" * 32, "gpu-disabled"),
+            b"",
+            TimeoutError(),
+        ):
+            peer.reset_mock()
+            peer.recv.side_effect = [failure]
+            with self.subTest(failure=failure), self.assertRaises(Refused):
+                api["get_gpu"]()
+            peer.sendall.assert_called_once()
+            self.assertEqual(
+                json.loads(peer.sendall.call_args.args[0])["action"], "prepare"
+            )
+            self.assertFalse(submitted.exists())
+            self.assertTrue(self.gate.exists())
+        peer.reset_mock()
+        peer.recv.side_effect = [self.ack(ident, "gpu-disabled"), TimeoutError()]
+        with self.assertRaisesRegex(Refused, "shutdown reply timed out"):
+            api["get_gpu"]()
+        self.assertEqual(submitted.read_text(), ident)
+        with self.assertRaisesRegex(Refused, "already submitted"):
+            api["get_gpu"]()
+        sent = [json.loads(c.args[0]) for c in peer.sendall.call_args_list]
+        self.assertEqual(
+            [(m["action"], m["id"]) for m in sent],
+            [("prepare", ident), ("shutdown", ident)],
+        )
+        self.assertTrue(self.gate.exists())
 
     def test_windows_control_requires_matching_positive_ack(self):
         go = api["control_reply"]
         ident = "a" * 32
 
-        class Peer:
-            def __init__(self, frame):
-                self.frame = frame
-
-            def settimeout(self, timeout):
-                pass
-
-            def sendall(self, msg):
-                self.request = json.loads(msg)
-
-            def recv(self, count):
-                frame, self.frame = self.frame[:count], self.frame[count:]
-                return frame
-
-        def reply(token=ident, status="gpu-disabled"):
-            return (
-                json.dumps({"version": 1, "id": token, "status": status}) + "\n"
-            ).encode()
-
-        peer = Peer(reply())
+        peer = Mock()
+        reply = self.ack(ident, "gpu-disabled")
+        peer.recv.return_value = reply
         go(peer, "prepare", ident)
-        self.assertEqual(peer.request, {"version": 1, "id": ident, "action": "prepare"})
-        for frame in (
-            reply("b" * 32),
-            reply(status="failed"),
-            b"",
-            reply() + reply(),
-            b"x" * 2048,
-        ):
+        self.assertEqual(
+            json.loads(peer.sendall.call_args.args[0]),
+            {"version": 1, "id": ident, "action": "prepare"},
+        )
+        for frame in (reply + reply, b"x" * 2048, self.ack(ident, "ready")):
+            peer.recv.return_value = frame
             with self.assertRaises(Refused):
-                go(Peer(frame), "prepare", ident)
+                go(peer, "prepare", ident)
 
     def test_unexpected_console_or_device_refused(self):
         for alt in (

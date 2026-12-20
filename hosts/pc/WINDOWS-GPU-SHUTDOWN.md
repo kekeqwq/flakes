@@ -1,4 +1,4 @@
-# `pc-win`：先停用 GPU，再正常关机（待接入）
+# `pc-win`：直通启动时启用 GPU，归还前先停用再关机
 
 在本机保持 Gen4 的一次实测中，Windows 内先停用 AMD 显示适配器后正常关机，VFIO 仍执行复位，但显卡分支保持可访问；Linux 随后恢复 GPU/音频并通过 HIP 读写。见 [TODO.md](./TODO.md)。这不是普通 ACPI 关机已经修复，也不是卸载驱动。PC 配置启用 `my.pc.gpuHandoff.windowsControl`。宿主候选热激活和 Windows agent 实装后已通过自动往返与 HIP；用户另外确认最终串流工作流正常。正式 generation 重启后的复验单独记录，不以热测试代替。
 
@@ -12,7 +12,7 @@ Get-PnpDevice -PresentOnly -Class Display | Format-List FriendlyName,InstanceId,
 
 记录 AMD `VEN_1002&DEV_747E` 与保留的 QEMU VGA `VEN_1234&DEV_1111` 的完整实例 ID。不要记录或匹配音频，不要用通配符。不经确认不上传脚本或在来宾修改设置。
 
-[`windows-gpu-prepare.ps1`](./windows-gpu-prepare.ps1) 只接受这两个完整 ID。它只停用 AMD 显示设备，要求错误码 22、设备不再启动且无待重启标记，重新确认 VGA 正常；输出一个简短 JSON 结果。它不关机、不卸载驱动、不自动重新启用。若输出失败，要从 VGA 检查状态，不盲重试。该脚本尚待真实 Windows 测试；现有一次成功来自手动操作。
+[`windows-gpu-prepare.ps1`](./windows-gpu-prepare.ps1) 只接受这两个完整 ID。它只停用 AMD 显示设备，要求错误码 22、设备不再启动且无待重启标记，重新确认 VGA 正常；输出一个简短 JSON 结果。它不关机、不卸载驱动、不自动重新启用。若输出失败，要从 VGA 检查状态，不盲重试。
 
 ## 锁屏 Sunshine 与安装验收
 
@@ -22,12 +22,15 @@ Get-PnpDevice -PresentOnly -Class Display | Format-List FriendlyName,InstanceId,
 - 只对尾网放行 Sunshine/Moonlight 所需端口，不开 UPnP、Funnel 或公网转发。Moonlight 配对单独授权，不在聊天传 PIN；确认无既有配对时可能需要一次初始配对，以后的启动才是免网页控制台。
 - 真实验收：全新 Windows 开机，不碰 VGA、不登录，Moonlight 能看到并控制 Windows 登录界面（不是仅验证一个 TCP 端口或服务状态）；用户从 Moonlight 正常认证。测试 `get` 后 Sunshine 消失、端点保持可读、Linux 原生回绑及 HIP。
 
-## 守护进程及 `vpc get` 接入约束
+## `vpc drop`：等待 Windows 代理，而不是第一次端口打开
 
-- 直通启动的临时 XML 才增加一条专用 virtio-serial 通道（例如 `org.keke.vpc.shutdown.1`），宿主为私有 Unix socket。保留现有 VGA、QGA 通道、来宾身份和持久 XML；不打开客机或宿主 TCP 端口。确认 Windows `vioserial` 驱动和该独立端口可用。
-- Windows 服务只接受版本固定的 `prepare` / `shutdown` 请求和关联 ID；不接受设备 ID、命令、脚本路径或任意参数。管理员在本地配置完整设备实例 ID，服务/脚本和配置不可由普通来宾用户写入。相同请求回放不得重复关机；不提供任意执行接口，不依赖 QGA `guest-exec`。
+- 只有临时直通 XML 增加 `org.keke.vpc.control.1`。宿主验证私有 Unix socket、QEMU 对端和来宾身份，保留 VGA、QGA 和持久 XML。协议只接受固定版本的 `ready` / `start` / `prepare` / `shutdown` 及关联 ID；没有命令、路径、设备参数或 TCP 监听。
+- `connected` 不等于 Windows 已就绪。[OVMF](https://github.com/tianocore/edk2/blob/edk2-stable202611/OvmfPkg/VirtioSerialDxe/VirtioSerialPort.c#L462-L474) 也会回应端口打开，退出引导服务时[重置队列](https://github.com/tianocore/edk2/blob/edk2-stable202611/OvmfPkg/VirtioSerialDxe/VirtioSerial.c#L421-L444)。宿主在同一连接上等待最多 105 秒，只有未收到任何回执字节、观察到来宾端口关闭再打开，才以新 ID 重新询问只读 `ready`。单纯等待过久不重发。EOF、残帧、拒绝、错 ID 或更换来宾/socket 都不能授权 `start`。
+- 收到匹配的 `ready` 并复核通道后，只发一次 `start`。已有 [`KekeVPC`](./windows-vpc-agent.ps1) 对代码 22 的指定 AMD 设备执行启用，核实代码 0、已启动且无待重启，再启动 `SunshineService`。收到 `stream-started` 才算完成；这次宿主握手修复不需要重装 Windows 任务。
+
+## `vpc get`：先拿到停用回执
+
+- 退出直通请使用 `vpc get`，不要从 Windows 菜单直接关机或重启。即使 `drop` 超时后手动启用了 AMD，`get` 也直接走 `prepare`，不要求启动阶段的 `ready`（它要求 Sunshine 尚未运行）。代理先停 Sunshine，再停用指定 AMD 设备并核实代码 22、未启动、无需重启及 VGA 正常。
 - `prepare` 完成后才回 `gpu-disabled`；`shutdown` 必须与同一个短时有效的准备请求匹配，并复核停用仍成立，然后发正常 Windows 关机（无强制结束应用）。不把“消息已接收”当作设备已停用或关机完成。
-- `vpc get` 得到准备回执、发一次正常关机后，独立等待 libvirt 确认相同来宾已关机、QEMU 已释放设备；关闭临时网页入口，再通过真实 PCI 配置 ID、驱动和 GPU holder 检查后才回绑。回执缺失、关机超时或 PCI 不可达均保留门闩，不退回裸 ACPI、不发第二次关机、不强制断电。`--force` 同样不跳过这些检查。
-- 再次启动直通时，设备可能仍禁用；[`windows-vpc-agent.ps1`](./windows-vpc-agent.ps1) 仅在专用 VirtIO 通道收到 `start` 后启用、确认 PnP 已启动，再启动 SunshineService；不在 VGA-only 启动时企图启用，不自动改变 Windows 更新策略。
-
-验收顺序：Windows 手动再次启用并确认有实际 GPU 工作；手动运行 helper 并从 VGA 确认结果，再正常关机及 HIP 测试；然后测试专用通道的成功、EOF、超时、重复请求，最后才跑连续往返与 `--force` 对照。
+- `vpc get` 得到准备回执、发一次正常关机后，独立等待 libvirt 确认相同来宾已关机、QEMU 已释放设备；关闭临时网页入口，再通过真实 PCI 配置 ID、驱动和 GPU holder 检查后才回绑。运行中的直通来宾没有控制通道、没有匹配的停用回执，均不会收到关机请求。回执缺失、关机超时或 PCI 不可达时保留门闩，不退回裸 ACPI、不强制断电。ACPI 仅用于 VGA-only 的 `vpc stop`。
+- `start`、`prepare`、`shutdown` 都不自动重发。遇错先读 `vpc status`，按报错阶段和 VGA 控制台核实状态。不能把 Windows 自行关机、重启或异常掉电当作经过 `get` 的停用流程。
