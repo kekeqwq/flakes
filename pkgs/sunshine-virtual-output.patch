@@ -64,7 +64,7 @@ Keep virtual-only Wayland capture strict at enumeration and stream creation.
        BOOST_LOG(info) << "[wlgrab] Monitor " << x << " is "sv << monitor->name << ": "sv << monitor->description;
 
 -      display_names.emplace_back(monitor->name.empty() ? std::to_string(x) : monitor->name);
-+      if (monitor->name == virtual_output) {
++      if (monitor->name == wl::virtual_output) {
 +        display_names.emplace_back(monitor->name);
 +      }
      }
