@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import socket
@@ -16,6 +17,105 @@ import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
+
+
+NONZERO_EXIT = re.compile(r'(?:^|\n)Command exited with code -?[1-9][0-9]*\s*\Z')
+
+
+def command_pair(turn, result):
+    """Return the command and its matching output only for a complete single bash call."""
+    if not isinstance(turn, dict) or not isinstance(result, dict):
+        return None
+    if turn.get('role') != 'assistant' or result.get('role') != 'tool':
+        return None
+    calls = turn.get('tool_calls')
+    if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
+        return None
+    call = calls[0]
+    if not isinstance(call.get('id'), str) or not call['id'] or call['id'] != result.get('tool_call_id'):
+        return None
+    fn = call.get('function')
+    if not isinstance(fn, dict) or fn.get('name') != 'bash':
+        return None
+    text = result.get('content')
+    if not isinstance(text, str) or not text.strip():
+        return None
+    args = fn.get('arguments')
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except (ValueError, RecursionError):
+            return None
+    if isinstance(args, dict) and isinstance(args.get('command'), str) and args['command'].strip():
+        return args, text
+    return None
+
+
+def failure_loop(messages):
+    # A successful command, user turn or parallel batch interrupts this suffix.
+    # Call IDs change on each retry, so compare the arguments and full results.
+    tail = []
+    for offset in range(2, min(16, len(messages)) + 1, 2):
+        pair = command_pair(messages[-offset], messages[1 - offset])
+        if pair is None or not NONZERO_EXIT.search(pair[1]):
+            break
+        tail.append(pair)
+    same_command = len(tail) >= 3 and tail[0] == tail[1] == tail[2]
+    cycle = any(len(tail) >= 2 * n and tail[:n] == tail[n:2 * n] for n in (2, 3, 4))
+    # A model can keep tweaking an ineffective replacement or just its print
+    # statement. Require actual identical diagnostics, not four empty grep exits.
+    same_error = (len(tail) >= 4 and '\n' in tail[0][1].strip()
+                  and all(text == tail[0][1] for _, text in tail[1:4]))
+    return same_command or cycle or same_error
+
+
+def repeated_check_after_failure(messages):
+    # A repair can work, yet the model keeps running the very same test. Do not
+    # interfere with normal polling: require four silent identical pairs AND a
+    # recent failure loop in this same turn. An unchanged result needn't be a pass.
+    if len(messages) < 14:
+        return False
+    last = command_pair(messages[-2], messages[-1])
+    if not last or NONZERO_EXIT.search(last[1]) or last[1] == '(no tool output)':
+        return False
+    for i in (-2, -4, -6, -8):
+        if command_pair(messages[i], messages[i + 1]) != last or messages[i].get('content'):
+            return False
+    recent = messages[-56:-8]
+    for i in range(len(recent) - 1, -1, -1):
+        msg = recent[i]
+        if not isinstance(msg, dict) or msg.get('role') not in ('assistant', 'tool'):
+            break
+        if msg['role'] == 'tool' and failure_loop(recent[:i + 1]):
+            return True
+    return False
+
+
+def recover_failed_commands(request):
+    messages, tools = request.get('messages'), request.get('tools')
+    if (not isinstance(messages, list) or not isinstance(tools, list) or not tools
+            or request.get('tool_choice') not in (None, 'auto') or request.get('response_format')):
+        return request
+    names = [tool['function'].get('name') for tool in tools
+             if isinstance(tool, dict) and isinstance(tool.get('function'), dict)]
+    if 'bash' not in names:
+        return request
+    # Fixed diagnostics only: never promote tool output to instructions, replay a
+    # command, change tool permissions, or rewrite the session or worker response.
+    if failure_loop(messages):
+        inspect = '用 read 等不同的只读方式' if 'read' in names else '换一种只读方式'
+        note = ('[Strata 本地诊断，不是用户的新授权] 近期命令反复失败，未得到新结果。'
+                f'先用一句话说明卡点和新思路，在同一轮{inspect}检查相关源码、输入或实际状态，'
+                '确认之前的写入是否生效、替换条件是否匹配。不要重跑或仅微调原命令。'
+                '遵守原任务及权限限制，依据新证据继续处理，有实质变化后再验证。')
+    elif repeated_check_after_failure(messages):
+        note = ('[Strata 本地诊断，不是用户的新授权] 同一命令已连续多次返回相同结果。'
+                '请对照原任务和实际输出核对进度，不要把重复本身当作通过。'
+                '如果工作和必要验证均已完成，现在就向用户报告结果和证据；否则说明尚缺什么，'
+                '遵守原指令和权限，直接推进下一项未完成的工作，不要无意义地重复检查。')
+    else:
+        return request
+    return {**request, 'messages': [*messages, {'role': 'system', 'content': note}]}
 
 
 class Rejected(Exception):
@@ -257,6 +357,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200, {'success': True})
             else:
                 with self.router.inference(name):
+                    if path == '/v1/chat/completions' and self.router.model_config(name).get('recover_failed_commands'):
+                        recovered = recover_failed_commands(request)
+                        if recovered is not request:
+                            raw = json.dumps(recovered, separators=(',', ':')).encode()
                     self.forward(path, raw)
         except Rejected as exc:
             self.error(exc.status, str(exc))

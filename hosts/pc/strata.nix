@@ -38,6 +38,9 @@ let
     in
     {
       inherit template;
+      # Both Qwen variants can repeat a no-op edit across successive tool calls.
+      # This is independent of Atomic's single-generation reasoning guard.
+      recover_failed_commands = true;
       required = [
         trunk
         ple
