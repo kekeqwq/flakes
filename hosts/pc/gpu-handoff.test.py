@@ -6,7 +6,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 api = runpy.run_path(
     sys.argv.pop()
@@ -32,6 +32,13 @@ USB_XML = XML.replace(
 
 
 class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.boot = self.root / "boot"
+        self.gate = self.root / "gate"
+        self.env = api["candidate"].__globals__
+        self.enterContext(patch.dict(self.env, USB_BOOT=self.boot, GATE=self.gate))
+
     def test_candidate_changes_only_runtime_placement(self):
         doc = ET.fromstring(api["candidate"](XML))
         self.assertEqual(doc.findtext("uuid"), "fixture")
@@ -56,12 +63,16 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(ET.tostring(split), build(XML))
         self.assertEqual(ET.fromstring(XML).findall("devices/hostdev"), [])
 
-    def test_usb_only_adds_one_managed_function_to_transient_drop(self):
+    def test_usb_only_adds_one_already_reserved_function_to_transient_drop(self):
         build = api["candidate"]
         options = {"split": True, "windows_control": True}
-        doc = ET.fromstring(build(USB_XML, usb=True, **options))
+        with patch.dict(self.env, boot_usb_reserved=lambda: True):
+            doc = ET.fromstring(build(USB_XML, **options))
+            self.assertEqual(
+                len(ET.fromstring(build(USB_XML)).findall("devices/hostdev")), 2
+            )
         hosts = doc.findall("devices/hostdev")
-        self.assertEqual([h.get("managed") for h in hosts], ["no", "no", "yes"])
+        self.assertEqual([h.get("managed") for h in hosts], ["no", "no", "no"])
         usb = hosts[-1]
         self.assertEqual(usb.get("type"), "pci")
         self.assertEqual(
@@ -91,25 +102,165 @@ class HandoffTests(unittest.TestCase):
             api["change_pci_binding"](api["USB_BDF"], detach=True)
 
     def test_usb_requires_controlled_drop_and_free_existing_root_port(self):
-        for base, control in [
-            (XML, True),
-            (USB_XML, False),
-            (USB_XML.replace('function="0x5"', 'function="0x4"'), True),
-            (
+        with patch.dict(self.env, boot_usb_reserved=lambda: True):
+            for base in [
+                XML,
+                USB_XML.replace('function="0x5"', 'function="0x4"'),
                 USB_XML.replace(
                     "<devices>",
                     '<devices><sound><address type="pci" bus="0x06" slot="0" function="0"/></sound>',
                 ),
-                True,
-            ),
-            (USB_XML.replace("<devices>", '<devices><redirdev bus="usb"/>'), True),
-            (
+                USB_XML.replace("<devices>", '<devices><redirdev bus="usb"/>'),
                 USB_XML.replace("<devices>", '<devices><interface type="hostdev"/>'),
-                True,
-            ),
-        ]:
-            with self.subTest(control=control), self.assertRaises(Refused):
-                api["candidate"](base, split=True, windows_control=control, usb=True)
+            ]:
+                with self.subTest(base=base), self.assertRaises(Refused):
+                    api["candidate"](base, split=True, windows_control=True)
+
+    def boot_fixture(self):
+        self.mappings = {"pcroota", "pcrootb"}
+        self.enterContext(
+            patch.object(Path, "is_block_device", lambda p: p.name in self.mappings)
+        )
+        self.enterContext(patch.object(Path, "read_text", return_value="Y"))
+        self.rpc = Mock(return_value=USB_XML)
+        self.check = Mock()
+        self.env.update(
+            SPLIT_PCI=True,
+            WINDOWS_CONTROL=True,
+            ctl=Mock(return_value="starting"),
+            string=Mock(return_value="pcpool/root zfs"),
+            run=Mock(),
+            assert_guest_stopped=Mock(),
+            assert_guest_boot_policy=Mock(),
+            verify_usb_controller=self.check,
+            check_usb_storage=Mock(),
+            virsh=self.rpc,
+        )
+        return api["reserve_boot_usb"]
+
+    def test_stage2_reserves_once_and_never_reattaches(self):
+        reserve = self.boot_fixture()
+        reserve()
+        self.assertTrue((self.boot / "ready").is_file())
+        self.assertFalse((self.boot / "submitted").exists())
+        self.assertFalse(self.gate.exists())
+        with self.assertRaises(FileExistsError):
+            reserve()
+        self.env["run"].assert_called_once_with("modprobe", "vfio_pci")
+        self.env["assert_guest_stopped"].assert_called_once_with()
+        self.env["check_usb_storage"].assert_called_once_with()
+        self.assertEqual(self.check.call_args_list, [call(), call(vfio=True)])
+        self.assertEqual(
+            self.rpc.call_args_list,
+            [
+                call("dumpxml", "--inactive", "pc-win", readonly=True),
+                call(
+                    "nodedev-detach", "pci_0000_0e_00_3", "--driver", "vfio", timeout=25
+                ),
+            ],
+        )
+
+    def test_running_system_missing_luks_or_wrong_root_never_claims_usb(self):
+        reserve = self.boot_fixture()
+        self.env["ctl"].return_value = "running"
+        with self.assertRaisesRegex(Refused, "startup"):
+            reserve()
+        self.assertFalse(self.boot.exists())
+        self.env["ctl"].return_value = "starting"
+        for missing in ("pcroota", "pcrootb", "wrong-root"):
+            self.env["USB_BOOT"] = self.root / missing
+            self.mappings = {"pcroota", "pcrootb"} - {missing}
+            if missing == "wrong-root":
+                self.env["string"].return_value = "other/root zfs"
+            with self.subTest(missing=missing), self.assertRaisesRegex(Refused, "LUKS"):
+                reserve()
+        self.rpc.assert_not_called()
+        self.env["run"].assert_not_called()
+
+    def test_stage2_refuses_busy_guest_or_storage_and_bad_guest_slot(self):
+        reserve = self.boot_fixture()
+        for name in ("assert_guest_stopped", "check_usb_storage"):
+            self.env["USB_BOOT"] = self.root / name
+            with (
+                patch.dict(self.env, {name: Mock(side_effect=Refused("busy"))}),
+                self.assertRaisesRegex(Refused, "busy"),
+            ):
+                reserve()
+        self.rpc.return_value = XML
+        self.env["USB_BOOT"] = self.boot
+        with self.assertRaisesRegex(Refused, "root port 6"):
+            reserve()
+        self.assertTrue(all(c.args[0] == "dumpxml" for c in self.rpc.call_args_list))
+
+    def test_unconfirmed_reservation_is_never_retried_or_passed_through(self):
+        reserve = self.boot_fixture()
+        self.rpc.side_effect = [USB_XML, subprocess.TimeoutExpired("virsh", 25)]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            reserve()
+        self.assertTrue((self.boot / "submitted").is_file())
+        with self.assertRaises(FileExistsError):
+            reserve()
+        doc = ET.fromstring(api["candidate"](USB_XML, split=True, windows_control=True))
+        self.assertEqual(len(doc.findall("devices/hostdev")), 2)
+        self.assertEqual(self.rpc.call_count, 2)
+        self.check.assert_called_once_with()
+
+    def test_no_receipt_when_detach_returns_but_vfio_is_not_verified(self):
+        reserve = self.boot_fixture()
+        self.check.side_effect = [None, Refused("unexpected driver")]
+        with self.assertRaisesRegex(Refused, "unexpected driver"):
+            reserve()
+        self.assertTrue((self.boot / "submitted").is_file())
+        self.assertFalse(api["boot_usb_reserved"]())
+        with self.assertRaises(FileExistsError):
+            reserve()
+        self.assertEqual(self.rpc.call_count, 2)
+
+    def test_only_root_boot_proof_and_live_vfio_authorize_usb(self):
+        import stat
+        from types import SimpleNamespace
+
+        check = api["boot_usb_reserved"]
+        self.assertFalse(check())
+        proof = SimpleNamespace(st_uid=1000, st_mode=stat.S_IFREG | 0o600)
+        with (
+            patch.object(Path, "lstat", return_value=proof),
+            patch.dict(self.env, verify_usb_controller=Mock()),
+        ):
+            for uid, mode in (
+                (1000, stat.S_IFREG | 0o600),
+                (0, stat.S_IFLNK),
+                (0, stat.S_IFREG | 0o622),
+            ):
+                proof.st_uid, proof.st_mode = uid, mode
+                with self.assertRaisesRegex(Refused, "receipt"):
+                    check()
+            proof.st_mode = stat.S_IFREG | 0o600
+            self.assertTrue(check())
+            self.env["verify_usb_controller"].assert_called_once_with(vfio=True)
+            self.env["verify_usb_controller"].side_effect = Refused("ownership changed")
+            with self.assertRaisesRegex(Refused, "ownership changed"):
+                api["candidate"](USB_XML, split=True, windows_control=True)
+
+    def test_only_busy_storage_under_target_bdf_blocks_reservation(self):
+        controller, blocks = self.root / "controller", self.root / "blocks"
+        blocks.mkdir()
+        mountinfo, swaps = self.root / "mountinfo", self.root / "swaps"
+        swaps.write_text("Filename Type Size Used Priority\n")
+        part = controller / "disk/partition"
+        (part / "holders").mkdir(parents=True)
+        (blocks / "8:17").symlink_to(part)
+        (blocks / "8:1").symlink_to(self.root)
+        mountinfo.write_text("24 1 8:1 / /mnt\n")
+        check = api["check_usb_storage"]
+        check(controller, blocks, mountinfo, swaps)
+        mountinfo.write_text("24 1 8:17 / /mnt\n")
+        with self.assertRaisesRegex(Refused, "storage in use"):
+            check(controller, blocks, mountinfo, swaps)
+        mountinfo.write_text("")
+        (part / "holders/dm-1").touch()
+        with self.assertRaisesRegex(Refused, "storage in use"):
+            check(controller, blocks, mountinfo, swaps)
 
     def test_usb_controller_scope_and_ownership_not_peripherals(self):
         verify = api["verify_usb_controller"]
@@ -172,41 +323,38 @@ class HandoffTests(unittest.TestCase):
             (node / "driver").symlink_to(pci / "vfio-pci")
             (node / "driver_override").write_text("vfio-pci")
             (node / "config").unlink()  # Never read live config in guest mode.
-            verify(guest=True, pci=pci)
+            verify(vfio=True, pci=pci)
             with self.assertRaisesRegex(Refused, "native driver"):
                 verify(pci=pci)
             (other / "driver").unlink()
             (other / "driver").symlink_to(pci / "vfio-pci")
             with self.assertRaisesRegex(Refused, "Linux USB"):
-                verify(guest=True, pci=pci)
+                verify(vfio=True, pci=pci)
 
-    def test_running_usb_rejects_other_controller_relocation_or_unmanaged(self):
+    def test_running_usb_rejects_other_controller_relocation_or_managed(self):
         verify = api["verify_runtime_xml"]
-        live = api["candidate"](USB_XML, split=True, windows_control=True, usb=True)
-        calls = []
-        with patch.dict(
-            verify.__globals__,
-            {
-                "drivers": lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
-                "verify_usb_controller": lambda *, guest: calls.append(guest),
-                "virsh": lambda *a, **k: USB_XML if "--inactive" in a else active,
-            },
+        self.gate.write_text(json.dumps({"uuid": "fixture", "windows_control": True}))
+        self.env.update(
+            drivers=lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+            boot_usb_reserved=lambda: True,
+            virsh=lambda *a, **k: USB_XML if "--inactive" in a else active,
+        )
+        active = live = api["candidate"](USB_XML, split=True, windows_control=True)
+        self.assertEqual(verify(USB_XML, split=True), api["guest_pci"](True))
+        with (
+            patch.dict(self.env, boot_usb_reserved=lambda: False),
+            self.assertRaises(Refused),
         ):
-            active = live
-            verify(USB_XML, split=True, usb=True)
-            self.assertEqual(calls, [True])
-            with self.assertRaises(Refused):
-                verify(USB_XML, split=True, usb=False)
-            for old, new in (
-                (b'bus="0x0e"', b'bus="0x02"'),
-                (b'bus="0x06"', b'bus="0x03"'),
-                (b'managed="yes"', b'managed="no"'),
-                (b"</devices>", b'<hostdev type="usb"/></devices>'),
-            ):
-                active = live.replace(old, new)
-                with self.subTest(old=old), self.assertRaises(Refused):
-                    verify(USB_XML, split=True, usb=True)
-            self.assertEqual(calls, [True])
+            verify(USB_XML, split=True)
+        for old, new in (
+            (b'bus="0x0e"', b'bus="0x02"'),
+            (b'bus="0x06"', b'bus="0x03"'),
+            (b'managed="no"', b'managed="yes"'),
+            (b"</devices>", b'<hostdev type="usb"/></devices>'),
+        ):
+            active = live.replace(old, new)
+            with self.subTest(old=old), self.assertRaises(Refused):
+                verify(USB_XML, split=True)
 
     def test_vfio_fds_match_exact_controller_not_just_a_count(self):
         verify = api["verify_guest_fds"]
@@ -220,9 +368,10 @@ class HandoffTests(unittest.TestCase):
                 (pci / bdf / "iommu_group").symlink_to(group)
                 groups.add(f"/dev/vfio/{i}")
                 chars.add(f"/dev/vfio/devices/vfio{i}")
-            verify(groups, usb=True, pci=pci)
-            verify(chars, usb=True, pci=pci)
-            verify(groups - {"/dev/vfio/33"}, usb=False, pci=pci)
+            expected = api["guest_pci"](True)
+            verify(groups, expected, pci=pci)
+            verify(chars, expected, pci=pci)
+            verify(groups - {"/dev/vfio/33"}, api["PCI"], pci=pci)
             for fds in (
                 groups - {"/dev/vfio/33"},
                 groups | {"/dev/vfio/15"},
@@ -230,40 +379,55 @@ class HandoffTests(unittest.TestCase):
                 (chars - {"/dev/vfio/devices/vfio33"}) | {"/dev/vfio/devices/vfio15"},
             ):
                 with self.assertRaisesRegex(Refused, "FDs"):
-                    verify(fds, usb=True, pci=pci)
+                    verify(fds, expected, pci=pci)
 
-    def test_get_uses_recorded_usb_mode_and_verifies_return_without_rebinding(self):
-        fn = api["get_gpu"]
+    def test_get_only_returns_gpu_and_accepts_exact_legacy_session(self):
+        import contextlib
+
         events = []
-        for usb in (False, True):
-            with TemporaryDirectory() as folder:
-                gate = Path(folder) / "gate"
-                marker = {"uuid": "fixture", "split_pci": True, "bridge_pm": {}}
-                if usb:
-                    marker["windows_usb"] = True
-                gate.write_text(json.dumps(marker))
+        marker = {
+            "uuid": "fixture",
+            "split_pci": True,
+            "bridge_pm": {},
+            "windows_control": True,
+        }
+
+        def read_only(action, *args, readonly=False):
+            self.assertEqual(action, "dumpxml")
+            self.assertTrue(readonly)
+            return USB_XML if "--inactive" in args else active
+
+        self.env.update(
+            virsh=read_only,
+            vm_state=lambda: "running",
+            drivers=lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+            assert_bridge_power_held=lambda _: None,
+            verify_usb_controller=lambda *, vfio: self.assertTrue(vfio),
+            windows_control_connection=contextlib.nullcontext,
+            control_reply=lambda _, action, ident: events.append(action),
+            wait_for=lambda *a: None,
+            console_stop=lambda: None,
+            finish_split_pci_return=lambda *a, **k: events.append("GPU"),
+            change_pci_binding=self.fail,
+        )
+        for mode in ("gpu-only", "reserved", "legacy"):
+            with self.subTest(mode=mode):
+                self.env["boot_usb_reserved"] = lambda mode=mode: mode != "gpu-only"
+                active = api["candidate"](USB_XML, split=True, windows_control=True)
+                self.gate.write_text(json.dumps(marker))
+                if mode == "legacy":
+                    doc = ET.fromstring(active)
+                    doc.findall("devices/hostdev")[-1].set("managed", "yes")
+                    active = ET.tostring(doc)
+                    self.env["boot_usb_reserved"] = lambda: False
+                    with self.assertRaises(Refused):
+                        api["get_gpu"]()
+                    self.assertEqual(events, [])
+                    self.gate.write_text(json.dumps(marker | {"windows_usb": True}))
+                api["get_gpu"]()
+                self.assertEqual(events, ["prepare", "shutdown", "GPU", "GPU"])
                 events.clear()
-                with patch.dict(
-                    fn.__globals__,
-                    {
-                        "GATE": gate,
-                        "WINDOWS_USB": not usb,
-                        "virsh": lambda *a, **k: XML,
-                        "vm_state": lambda: "running",
-                        "drivers": lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
-                        "assert_bridge_power_held": lambda _: None,
-                        "verify_runtime_xml": lambda *a, **k: events.append(k["usb"]),
-                        "shutdown_guest": lambda _: events.append("shutdown"),
-                        "console_stop": lambda: None,
-                        "finish_split_pci_return": lambda *a, **k: events.append("GPU"),
-                        "verify_usb_controller": lambda: events.append("USB verified"),
-                        "change_pci_binding": self.fail,
-                    },
-                ):
-                    fn()
-                self.assertEqual(
-                    events, [usb, "shutdown", "GPU"] + (["USB verified"] if usb else [])
-                )
+                (self.root / "windows-shutdown-submitted").unlink()
 
     def test_windows_control_adds_only_a_private_serial_channel(self):
         build = api["candidate"]
@@ -1152,9 +1316,7 @@ class HandoffTests(unittest.TestCase):
                 },
             ):
                 fn()
-            self.assertEqual(
-                audits, [{"expected_state": "running", "split": False, "usb": False}]
-            )
+            self.assertEqual(audits, [{"expected_state": "running", "split": False}])
             self.assertFalse(receipt.exists())
 
     def test_get_never_resumes_or_forces_paused_guest(self):

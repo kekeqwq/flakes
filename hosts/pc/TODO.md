@@ -92,7 +92,8 @@
 - [x] 14b.11ad. Gen4 单变量 `windowsHypervVendorTrial`（默认关闭；只在 Windows agent 直通临时 XML 增加 Hyper-V `vendor_id=AuthenticAMD`）候选 `plbyy8kq…`，30 项测试通过，kernel/initrd/关键服务不变。用户确认 Windows Adrenalin 26.12.1 WHQL 版本信息。实机 `drop` 21.240 s，agent 启用 AMD 和启动 Sunshine，核实活跃 XML 有 vendor ID，持久 XML 摘要不变；Windows WMI 同时出现 `DISPLAY\\AVX005E` 与 `DISPLAY\\UGRFFFF` 两个 Active HDMI（类型 5），不再只有 `AMD vDisplay`。采集卡解锁后实际出现 Windows 桌面。此轮 Windows 登录画面仍在 VGA，用户先用网页解锁，故只算实体 HDMI 已恢复，不算 Moonlight 未登录接管；下一步选择 SAMZHE 为 Windows 主屏并把 Sunshine capture GUID/AMD AMF 固定后跨一次关机重验。
 - [ ] 14b.12. 验收真实锁屏下的 `vpc drop` / `vpc get`，无显示器恢复、空载路由与五分钟自动锁屏。Windows 自行关机的自动网页清理也需单独验证；不为验收擅自重启 Linux。
 - [x] 15a. 2026-12-20 现场逐口定位：`0e:00.3` 本次独占组 23，`reset_method=pm`，四条 USB 2.0 路径均已找到；`3-3` 的 C 口属该区，`1-8` 的 C 口归 `02:00.0`。未逐口验证 SuperSpeed。用户选定整块控制器，Key 和其他外设一样按插口归属，不按设备确认。宿主网卡、NVMe、SATA 和 `02:00.0` 不直通，不拆组。
-- [ ] 15b. `vpc drop` 临时为来宾增加 libvirt 管理的 PCI `0e:00.3` → `06:00.0`。现场验收 Windows 枚举及实际输入、Linux 保留口、`vpc get` 后两块原生 xHCI 和重复往返；不以 XML 校验或构建通过代替实机测试。
+- [x] 15b. 停用 `c97c9c0` 的按次 USB 驱动切换。2026-12-20 现场：`managed=yes` 的 xHCI 在 Windows 中枚举成功，`vpc drop` 在 Windows 控制阶段超时，RX 7800 XT 仍为代码 22、Sunshine 未启动。不能据此认定 USB 是超时根因；没有确认是哪条控制请求超时。
+- [ ] 15c. 新方案实机验收：两区各做冷启动双卷 FIDO2 解锁；确认 `pc-windows-usb` 仅在 Stage 2 预留 `0e:00.3` 一次，`02:00.0` 原生。VGA-only 不用直通口；完整 Windows 检查 `06:00.0`、实际 USB 输入、AMD 和 Sunshine。连续两轮受控 `drop → get`，验证两边驱动及持久 XML 不变、Linux GPU / 桌面和网络恢复。仍需实测，不能用构建或模拟代替。
 - [ ] 16. 多轮游戏负载和模型推理往返，验证显示、编码、音频、网络、锁屏和 ZFS。原生复位确实失败才评估单独的 Navi 32 补丁；不以升级到 ZFS 未支持的内核作为默认解法。
 
 ## 操作记录与约束

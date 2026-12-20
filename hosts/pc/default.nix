@@ -86,11 +86,40 @@ in
     vfioDisableIdleD3 = true;
     windowsControl = true;
     windowsPerformance = true;
-    # Only full drop adds the mapped CPU xHCI to the temporary guest XML.
-    windowsUsb = true;
     # Only the temporary passthrough XML gets this ID. Without it Windows
     # reported AMD vDisplay instead of the physical GC553PRO and SAMZHE.
     windowsHypervVendorTrial = true;
+  };
+
+  # Stage 2 only. Both xHCIs must remain available throughout both initrd
+  # unlocks. Neither a switch to this generation nor a service restart may
+  # take ports away from a running desktop. Failure must not block login.
+  systemd.services.pc-windows-usb = {
+    description = "Reserve the isolated PC xHCI for Windows after both disk unlocks";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "libvirtd.service" ];
+    after = [
+      "local-fs.target"
+      "libvirtd.service"
+    ];
+    before = [
+      "libvirt-guests.service"
+      "greetd.service"
+    ];
+    restartIfChanged = false;
+    unitConfig = {
+      RefuseManualStart = true;
+      ConditionPathExists = [
+        "/run/booted-system/etc/systemd/system/pc-windows-usb.service"
+        "!/run/pc-windows-usb"
+      ];
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = 50;
+      ExecStart = "${lib.getExe' config.system.build.pcGpuHandoff "pc-gpu-handoff-controller"} reserve-boot-usb";
+    };
   };
 
   # Conditions gate *new starts* only. The handoff must still let the existing
