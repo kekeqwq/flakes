@@ -91,7 +91,8 @@
 - [ ] 14b.11ac. Windows `KekeVPC` 以管理员安装，任务获准开机启动、SunshineService Manual/Stopped。候选 `lwb3fir3…` `test` 激活，同 kernel/initrd/args，`00:11:12` 首次专用 virtio-serial 自动 drop 成功（63.014 s），agent 报 AMD 启用/Sunshine 启动。Moonlight 经本次网页配对后已出画，不能当未登录验收。Windows DXGI `DISPLAY2` 是 AMD `1002:747e` 上 1080p，Sunshine EDID `AMD0B80`/`AMD vDisplay`，WMI 连接类型 `0xffffffff`，现场重插硬件假负载无变化；不能当 SAMZHE。`00:22:24` 自动 `get` 成功（13.656 s），Windows 正常关机、VFIO 解绑前后真实 ID 通过、原生两项回绑、HIP 16 MiB 逐字节通过，省电还原，`:443` 保留、`:8443` 关闭，管理/空载模型服务 active。Linux Niri 自然重新枚举 `HDMI-A-2` 的 SAMZHE 与 `HDMI-A-1` GC553PRO；用户现场进一步确认，真 HDMI 显示器和假负载接在透传 GPU 上均无信号；Windows 的实体输出尚不通过，不是仅 Sunshine 选错捕获目标。[LookingGlass #1356](https://github.com/gnif/LookingGlass/issues/1356) 的近似报告是不同的 RDNA4 卡，只可作 AMD Windows 驱动来宾枚举线索。当前持久 XML 未显式设 SMBIOS 或 Hyper-V vendor ID；未修改这些参数、Windows 驱动、配对或 BIOS。候选继续仅 attended 测试。
 - [x] 14b.11ad. Gen4 单变量 `windowsHypervVendorTrial`（默认关闭；只在 Windows agent 直通临时 XML 增加 Hyper-V `vendor_id=AuthenticAMD`）候选 `plbyy8kq…`，30 项测试通过，kernel/initrd/关键服务不变。用户确认 Windows Adrenalin 26.12.1 WHQL 版本信息。实机 `drop` 21.240 s，agent 启用 AMD 和启动 Sunshine，核实活跃 XML 有 vendor ID，持久 XML 摘要不变；Windows WMI 同时出现 `DISPLAY\\AVX005E` 与 `DISPLAY\\UGRFFFF` 两个 Active HDMI（类型 5），不再只有 `AMD vDisplay`。采集卡解锁后实际出现 Windows 桌面。此轮 Windows 登录画面仍在 VGA，用户先用网页解锁，故只算实体 HDMI 已恢复，不算 Moonlight 未登录接管；下一步选择 SAMZHE 为 Windows 主屏并把 Sunshine capture GUID/AMD AMF 固定后跨一次关机重验。
 - [ ] 14b.12. 验收真实锁屏下的 `vpc drop` / `vpc get`，无显示器恢复、空载路由与五分钟自动锁屏。Windows 自行关机的自动网页清理也需单独验证；不为验收擅自重启 Linux。
-- [ ] 15. 在主板旁逐口映射、确认独立 USB 控制器及复位范围后再启用。YubiKey、宿主网卡、NVMe 必须保留；不拆分 IOMMU 隔离组。
+- [x] 15a. 2026-12-20 现场逐口定位：`0e:00.3` 本次独占组 23，`reset_method=pm`，四条 USB 2.0 路径均已找到；`3-3` 的 C 口属该区，`1-8` 的 C 口归 `02:00.0`。未逐口验证 SuperSpeed。用户选定整块控制器，Key 和其他外设一样按插口归属，不按设备确认。宿主网卡、NVMe、SATA 和 `02:00.0` 不直通，不拆组。
+- [ ] 15b. `vpc drop` 临时为来宾增加 libvirt 管理的 PCI `0e:00.3` → `06:00.0`。现场验收 Windows 枚举及实际输入、Linux 保留口、`vpc get` 后两块原生 xHCI 和重复往返；不以 XML 校验或构建通过代替实机测试。
 - [ ] 16. 多轮游戏负载和模型推理往返，验证显示、编码、音频、网络、锁屏和 ZFS。原生复位确实失败才评估单独的 Navi 32 补丁；不以升级到 ZFS 未支持的内核作为默认解法。
 
 ## 操作记录与约束
@@ -112,7 +113,7 @@
 
 - `9f819a8`，`/run/booted-system`、`/run/current-system` 和系统 profile 一致；`7.3.9` 的 ZFS、KVM AMD、VFIO PCI、amdgpu 模块版本匹配。`pcroota` / `pcrootb` 已打开，分别对应 `nvme1n1p2` / `nvme0n1p1`。ZFS 2.4.5，`pcpool` 在线，无已知数据错误。本次导入后两盘计数均为 0；保留 06a 的历史 CKSUM 2 记录，不据此认定原因消失。Windows ZVOL 标识、容量和私有状态文件已复核，未挂载客机卷。
 - Re-Size BAR 设为 `Auto`，实测 RX 7800 XT 的 BAR0 为 16 GiB，位于 4 GiB 以上，驱动可见显存等于全部可用显存。PCIe 16 GT/s ×16，`amdgpu` / `snd_hda_intel` 仍绑定，25 个 IOMMU 组，显卡和音频仍分别独占 18 / 19。上游 `0000:0b:00.0` 下只有这两个功能，GPU 仍只报告 `bus`。直通时须验证客机 64 位 MMIO 空间、驱动及回绑，不能从宿主大 BAR 推断通过。
-- **USB 组 23** 仅 `0000:0e:00.3`（`1022:149c`，本次为 USB 总线 3 / 4），但当前接有 Yubico 设备。禁止直接交给 Windows。15 时先现场确认端口，将宿主认证设备移到 Linux 保留的控制器并验证可用，再检查候选控制器没有其他宿主必需设备。`0000:02:00.0` 属组 15（总线 1 / 2），与 NVMe 和 `enp9s0` 等同组，始终留给 Linux。
+- 当时 **USB 组 23** 仅 `0000:0e:00.3`（`1022:149c`，USB 总线 3 / 4），接有 Yubico 设备；当时未交接。后续端口分区和 Key 使用约定见 15a。`0000:02:00.0` 属组 15（总线 1 / 2），与 NVMe 和 `enp9s0` 等同组，始终留给 Linux。
 - Niri、Sunshine、Rex（linger）、SSH、Tailscale、模型路由运行正常，`HDMI-A-1` 2560×1440 @ 119.998 Hz。Mac 经 LAN 和尾网 SSH、Rex 远程查询、尾网 HTTPS 均通过。
 - 08 预检：NetworkManager 1.58.1，`enp9s0`（`igc`）1 Gb/s 全双工，当前为运行时 `Wired connection 1`（优先级 −999）。OpenWrt `192.168.2.1` 发放 `192.168.2.150/24`，DHCP 主机名 `pc`，客户端 ID 为 `01` 加有线口 MAC。保留此身份但不保证租约不变。支持 NetworkManager 检查点；切换前须另备不依赖 SSH 的回退，不能假定临时有线配置会保留。
 
@@ -127,7 +128,7 @@
 
 - ASUS ROG STRIX B550-XE GAMING WIFI：[官方手册](https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM4/ROG_STRIX_B550-XE_GAMING_WIFI/E17678_ROG_STRIX_B550-XE_GAMING_WIFI_BIOS_EM_WEB.pdf#page=27) 第 27 页 Advanced → CPU Configuration → SVM Mode；第 37 页 AMD CBS → IOMMU。当时已有 IOMMU，但 CPU 不报告 `svm`，没有 `/dev/kvm`。
 - `0000:0c:00.0` 为 RX 7800 XT（`1002:747e`，子系统 `1458:2413`），当前 `amdgpu`，启动显卡，`reset_method=bus`；`0000:0c:00.1` 是 `1002:ab30` HDMI 音频，当前 `snd_hda_intel`。两功能各自独占组 18 / 19。总线复位不等于保证可回绑。只处理对应 PCI 功能，不全局卸载音频驱动。
-- USB 组 15 同组有宿主网卡和 NVMe，禁止直通；组 23 仅一个控制器，尚未确认物理端口。数字不是授权依据；重启后按设备身份、同组成员和上游复位范围重新核对。
+- USB 组 15 同组有宿主网卡和 NVMe，禁止直通；组 23 仅一个控制器，端口确认见 15a。数字不是授权依据；重启后按设备身份、同组成员和上游复位范围重新核对。
 - 本次快照中 Niri 持有 DRM；Strata、Sunshine、Xwayland、Telegram、桌面门户持有渲染设备，Strata 还使用 KFD，WirePlumber 打开了 HDMI 音频控制设备。非特权进程视图不完整，切换前必须重新核对。Rex 在用户 `app.slice`、linger 已开，不随 `graphical-session.target` 停止。不能用 `terminate-user`。锁屏保护和生图锁必须覆盖交接窗口，不能只检查一次 `/slots`。
 
 ### 无头期间的频道监控

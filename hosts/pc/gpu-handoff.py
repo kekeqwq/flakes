@@ -29,6 +29,7 @@ SPLIT_PCI = {"yes": True}.get("@splitPci@", False)
 WINDOWS_CONTROL = {"yes": True}.get("@windowsControl@", False)
 WINDOWS_HYPERV_VENDOR_TRIAL = {"yes": True}.get("@windowsHypervVendorTrial@", False)
 WINDOWS_PERFORMANCE = {"yes": True}.get("@windowsPerformance@", False)
+WINDOWS_USB = {"yes": True}.get("@windowsUsb@", False)
 GIB = 1024**3
 WINDOWS_MEMORY_GIB = 53
 WINDOWS_ARC_LIMIT = 3 * GIB
@@ -49,6 +50,9 @@ PCI = {
     "0000:0c:00.1": ("snd_hda_intel", "0xab30"),
 }
 GPU_BRIDGES = {"0000:0a:00.0": "0x1478", "0000:0b:00.0": "0x1479"}
+# Deliberately outside PCI: GPU power, reset and native return never cover USB.
+USB_BDF = "0000:0e:00.3"
+LINUX_USB_BDF = "0000:02:00.0"
 AUDIO = [
     "pipewire.socket",
     "pipewire-pulse.socket",
@@ -157,6 +161,67 @@ def drivers():
 
 def is_native():
     return drivers() == {a: v[0] for a, v in PCI.items()}
+
+
+def verify_usb_controller(*, guest=False, pci=Path("/sys/bus/pci/devices")):
+    # Only the PCI function is selected; its downstream devices are unrestricted.
+    node = (pci / USB_BDF).resolve(strict=True)
+    bridge = node.parent
+    require(
+        node.name == USB_BDF
+        and bridge.name == "0000:00:08.1"
+        and (bridge / "vendor").read_text().strip() == "0x1022"
+        and (bridge / "device").read_text().strip() == "0x1484"
+        and all(
+            (node / key).read_text().strip() == value
+            for key, value in {
+                "vendor": "0x1022",
+                "device": "0x149c",
+                "subsystem_vendor": "0x1043",
+                "subsystem_device": "0x87c0",
+                "class": "0x0c0330",
+                "reset_method": "pm",
+            }.items()
+        ),
+        "unexpected PC USB controller or reset scope",
+    )
+    require(
+        {p.name for p in (node / "iommu_group/devices").iterdir()} == {USB_BDF},
+        "USB controller is not isolated",
+    )
+    # This is a shared multifunction endpoint, NOT an exclusive GPU bridge.
+    # The other functions (including CCP and onboard audio) must stay on Linux.
+    siblings = {p for p in bridge.glob("????:??:??.?") if p != node}
+    require(
+        {p.name for p in siblings} == {f"0000:0e:00.{i}" for i in (0, 1, 4)}
+        and all(not (p / "driver").resolve().name.startswith("vfio") for p in siblings),
+        "USB sibling topology or ownership changed",
+    )
+    require(
+        (pci / LINUX_USB_BDF / "driver").resolve(strict=True).name == "xhci_hcd",
+        "Linux USB controller not available",
+    )
+    driver = (node / "driver").resolve(strict=True).name
+    override = (node / "driver_override").read_text().strip()
+    if guest:
+        # Never probe a running guest's PCI configuration space.
+        require(driver == override == "vfio-pci", "USB controller not on VFIO")
+        return
+    require(
+        driver == "xhci_hcd" and override in ("", "(null)"),
+        "USB controller not back on the native driver",
+    )
+    with (node / "config").open("rb", buffering=0) as cfg:
+        require(
+            cfg.read(4) == bytes.fromhex("22109c14"), "USB PCI ID unreadable or wrong"
+        )
+    roots = list(node.glob("usb[0-9]*"))
+    require(
+        len(roots) == 2
+        and {(r / "speed").read_text().strip() for r in roots} == {"480", "10000"}
+        and all((r / "maxchild").read_text().strip() == "4" for r in roots),
+        "expected four USB 2.0 and four SuperSpeed root paths",
+    )
 
 
 def gpu_bridge_controls(pci=Path("/sys/bus/pci/devices")):
@@ -945,6 +1010,35 @@ def restore_arc(plan):
     print("Original ZFS ARC policy restored.", flush=True)
 
 
+def guest_pci(usb, *, split=True):
+    # Only GPU/audio use the split detach/return path. libvirt manages xHCI
+    # for the lifetime of the transient guest, even when the GPU is parked.
+    devices = {
+        addr: (f"0000:07:00.{addr[-1]}", "no" if split else "yes") for addr in PCI
+    }
+    if usb:
+        devices[USB_BDF] = ("0000:06:00.0", "yes")
+    return devices
+
+
+def pci_attrs(bdf):
+    domain, bus, slot, fn = re.split(r"[:.]", bdf)
+    return {
+        "domain": "0x" + domain,
+        "bus": "0x" + bus,
+        "slot": "0x" + slot,
+        "function": "0x" + fn,
+    }
+
+
+def xml_bdf(address):
+    require(address is not None, "missing PCI placement")
+    domain, bus, slot, fn = (
+        int(address.attrib[k], 16) for k in ("domain", "bus", "slot", "function")
+    )
+    return f"{domain:04x}:{bus:02x}:{slot:02x}.{fn:x}"
+
+
 def candidate(
     xml,
     *,
@@ -952,6 +1046,7 @@ def candidate(
     windows_control=False,
     hyperv_vendor_trial=False,
     performance=False,
+    usb=False,
 ):
     doc = ET.fromstring(xml)
     dev = doc.find("devices")
@@ -962,7 +1057,10 @@ def candidate(
         "unexpected guest",
     )
     require(
-        not dev.findall("hostdev") and not dev.findall("filesystem"),
+        not dev.findall("hostdev")
+        and not dev.findall("filesystem")
+        and not dev.findall("interface[@type='hostdev']")
+        and not dev.findall("redirdev"),
         "guest already shares host devices",
     )
     graphics = dev.findall("graphics")
@@ -995,6 +1093,19 @@ def candidate(
         == "on",
         "root port placement changed",
     )
+    if usb:
+        # The existing empty port 6 is independent of both the virtual xHCI on
+        # bus 3 and the GPU on port 7. Never renumber an existing guest device.
+        spare = dev.findall("controller[@type='pci'][@index='6']")
+        require(
+            split
+            and windows_control
+            and len(spare) == 1
+            and spare[0].get("model") == "pcie-root-port"
+            and xml_bdf(spare[0].find("address")) == "0000:00:02.5"
+            and not any(bus == 6 for bus, _, _ in used),
+            "USB requires controlled drop and free PCIe root port 6",
+        )
     port = ET.SubElement(
         dev, "controller", type="pci", index="7", model="pcie-root-port"
     )
@@ -1009,32 +1120,17 @@ def candidate(
         slot="0x02",
         function="0x6",
     )
-    for fn in (0, 1):
+    for host, (guest, managed) in guest_pci(usb, split=split).items():
         device = ET.SubElement(
             dev,
             "hostdev",
             mode="subsystem",
             type="pci",
-            managed="no" if split else "yes",
+            managed=managed,
         )
-        ET.SubElement(
-            ET.SubElement(device, "source"),
-            "address",
-            domain="0x0000",
-            bus="0x0c",
-            slot="0x00",
-            function=hex(fn),
-        )
-        addr = ET.SubElement(
-            device,
-            "address",
-            type="pci",
-            domain="0x0000",
-            bus="0x07",
-            slot="0x00",
-            function=hex(fn),
-        )
-        if fn == 0:
+        ET.SubElement(ET.SubElement(device, "source"), "address", **pci_attrs(host))
+        addr = ET.SubElement(device, "address", type="pci", **pci_attrs(guest))
+        if guest == "0000:07:00.0":
             addr.set("multifunction", "on")
     if performance:
         require(
@@ -1163,7 +1259,7 @@ def vm_state():
     return virsh("domstate", GUEST, readonly=True).decode().strip()
 
 
-def verify_runtime_xml(base, *, split, performance=False):
+def verify_runtime_xml(base, *, split, performance=False, usb=False):
     require(
         virsh("dumpxml", "--inactive", GUEST, readonly=True) == base,
         "persistent definition changed",
@@ -1174,33 +1270,37 @@ def verify_runtime_xml(base, *, split, performance=False):
         "guest identity mismatch",
     )
     hosts = active.findall("devices/hostdev")
+    expected = guest_pci(usb, split=split)
     require(
-        len(hosts) == 2
-        and all(
-            h.get("type") == "pci" and h.get("managed") == ("no" if split else "yes")
-            for h in hosts
-        ),
+        len(hosts) == len(expected)
+        and not active.findall("devices/interface[@type='hostdev']")
+        and not active.findall("devices/redirdev")
+        and all(h.get("type") == "pci" for h in hosts),
         "incorrect guest devices",
     )
     require(
         {
-            tuple(
-                int(h.find("source/address").get(k), 16)
-                for k in ("domain", "bus", "slot", "function")
+            xml_bdf(h.find("source/address")): (
+                xml_bdf(h.find("address")),
+                h.get("managed"),
             )
             for h in hosts
         }
-        == {(0, 12, 0, 0), (0, 12, 0, 1)},
-        "wrong PCI functions",
+        == expected,
+        "wrong PCI functions, management or guest placement",
     )
+    if usb:
+        verify_usb_controller(guest=True)
     require(set(drivers().values()) == {"vfio-pci"}, "device not bound to VFIO")
     if performance:
         verify_performance_xml(active)
 
 
-def verify_running(base, *, expected_state="paused", split=False, performance=False):
+def verify_running(
+    base, *, expected_state="paused", split=False, performance=False, usb=False
+):
     require(vm_state() == expected_state, f"VM is not {expected_state}")
-    verify_runtime_xml(base, split=split, performance=performance)
+    verify_runtime_xml(base, split=split, performance=performance, usb=usb)
     vnc = Path("/run/pc-win-console/vnc.sock")
     s = vnc.lstat()
     qemu_uid = pwd.getpwnam("qemu-libvirtd").pw_uid
@@ -1226,17 +1326,24 @@ def verify_running(base, *, expected_state="paused", split=False, performance=Fa
         "QEMU identity changed",
     )
     fds = {os.readlink(fd) for fd in (proc / "fd").iterdir()}
+    verify_guest_fds(fds, usb=usb)
+
+
+def verify_guest_fds(fds, *, usb, pci=Path("/sys/bus/pci/devices")):
+    nodes = [pci / bdf for bdf in guest_pci(usb)]
     groups = {
-        (Path("/sys/bus/pci/devices") / bdf / "iommu_group").resolve(strict=True).name
-        for bdf in PCI
+        f"/dev/vfio/{(p / 'iommu_group').resolve(strict=True).name}" for p in nodes
     }
-    expected_fds = {f"/dev/vfio/{group}" for group in groups}
+    cdevs = {
+        f"/dev/vfio/devices/{d.name}"
+        for p in nodes
+        for d in (p / "vfio-dev").glob("vfio*")
+    }
+    opened = {f for f in fds if f.startswith("/dev/vfio/") and f != "/dev/vfio/vfio"}
     require(
         "/dev/kvm" in fds
-        and (
-            expected_fds <= fds
-            or sum(f.startswith("/dev/vfio/devices/vfio") for f in fds) == 2
-        )
+        and len(opened) == len(nodes)
+        and opened in (groups, cdevs)
         and not any(f.startswith("/dev/bus/usb/") for f in fds),
         "QEMU device FDs not verified",
     )
@@ -1558,6 +1665,7 @@ def drop(*, force=False, detach_only=False):
     base = virsh("dumpxml", "--inactive", GUEST, readonly=True)
     windows_control = WINDOWS_CONTROL and not detach_only
     performance = WINDOWS_PERFORMANCE and windows_control
+    usb = WINDOWS_USB and windows_control
     if performance:
         verify_performance_host()
     xml = candidate(
@@ -1566,12 +1674,20 @@ def drop(*, force=False, detach_only=False):
         windows_control=windows_control,
         hyperv_vendor_trial=windows_control and WINDOWS_HYPERV_VENDOR_TRIAL,
         performance=performance,
+        usb=usb,
     )
     marker = {
         "uuid": ET.fromstring(base).findtext("uuid"),
         "split_pci": SPLIT_PCI,
         "windows_control": windows_control,
+        "windows_usb": usb,
     }
+    if usb:
+        verify_usb_controller()
+        print(
+            f"USB {USB_BDF} and all its ports will follow Windows; {LINUX_USB_BDF} stays on Linux.",
+            flush=True,
+        )
     committed = False
     quit_attempted = False
     pm_started = False
@@ -1580,6 +1696,7 @@ def drop(*, force=False, detach_only=False):
         saved = json.loads(GATE.read_text())
         require(saved["uuid"] == marker["uuid"], "guest identity changed")
         require(saved.get("split_pci", False) == SPLIT_PCI, "handoff PCI mode changed")
+        require(saved.get("windows_usb", False) == usb, "handoff USB mode changed")
         marker["bridge_pm"] = saved["bridge_pm"]
         if SPLIT_PCI:
             marker["d3cold"] = saved["d3cold"]
@@ -1619,6 +1736,8 @@ def drop(*, force=False, detach_only=False):
                     f"After ARC reclaim: ARC {read_arc()['size'] / GIB:.2f} GiB, MemAvailable {mem_available() / GIB:.2f} GiB.",
                     flush=True,
                 )
+            if usb:
+                verify_usb_controller()  # Recheck after any interactive memory wait.
             pm_started = True
             apply_bridge_power(marker["bridge_pm"], hold=True)
             if SPLIT_PCI:
@@ -1676,6 +1795,8 @@ def drop(*, force=False, detach_only=False):
                     f"Windows performance profile: {len(WINDOWS_CPUS)} pinned vCPUs, {WINDOWS_MEMORY_GIB} GiB RAM; host ARC limited.",
                     flush=True,
                 )
+            if usb:
+                verify_usb_controller()  # libvirt will claim it inside the recorded create.
             print(
                 "Device inventory clear; starting the guest paused for PCI verification.",
                 flush=True,
@@ -1688,10 +1809,7 @@ def drop(*, force=False, detach_only=False):
                 submit_attach(fd, mode="force" if force else "normal", timeout=80)
             finally:
                 os.close(fd)
-            if performance:
-                verify_running(base, split=SPLIT_PCI, performance=True)
-            else:
-                verify_running(base, split=SPLIT_PCI)
+            verify_running(base, split=SPLIT_PCI, performance=performance, usb=usb)
             virsh("resume", GUEST)
             committed = True
             force_pending().unlink()
@@ -1942,7 +2060,12 @@ def recover_force_receipt():
     require(
         ET.fromstring(base).findtext("uuid") == marker["uuid"], "guest identity changed"
     )
-    verify_running(base, expected_state="running", split=marker.get("split_pci", False))
+    verify_running(
+        base,
+        expected_state="running",
+        split=marker.get("split_pci", False),
+        usb=marker.get("windows_usb", False),
+    )
     force_pending().unlink()
 
 
@@ -1982,7 +2105,9 @@ def get_gpu(*, force=False, park=False, unprobe=False):
         assert_bridge_power_held(marker["bridge_pm"])
         if split:
             verify_runtime_xml(
-                virsh("dumpxml", "--inactive", GUEST, readonly=True), split=True
+                virsh("dumpxml", "--inactive", GUEST, readonly=True),
+                split=True,
+                usb=marker.get("windows_usb", False),
             )
     automated = marker.get("windows_control", False)
     if automated and state == "running":
@@ -2028,6 +2153,11 @@ def get_gpu(*, force=False, park=False, unprobe=False):
         finish_split_pci_return(
             marker["bridge_pm"], d3cold=marker.get("d3cold"), park=park, unprobe=unprobe
         )
+        if marker.get("windows_usb", False):
+            # A failed libvirt USB return must not strand Linux GPU services.
+            # Verify, but never issue another bind/reset ourselves.
+            verify_usb_controller()
+            print(f"USB {USB_BDF} is back on Linux.", flush=True)
         return
     try:
         console_stop()

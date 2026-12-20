@@ -53,6 +53,21 @@ def command(cmd, *args):
     ).strip()
 
 
+def usb_inventory(controller):
+    # Only report the controller boundary. Don't inspect or select peripherals.
+    driver = (
+        (controller / "driver").resolve().name
+        if (controller / "driver").exists()
+        else None
+    )
+    return {
+        "driver": driver,
+        "root_hubs": sorted(p.name for p in controller.glob("usb[0-9]*"))
+        if driver == "xhci_hcd"
+        else None,
+    }
+
+
 def hardware():
     devices = {}
     nodes = {Path("/dev/kfd"), DISK.resolve()}
@@ -70,7 +85,7 @@ def hardware():
             "members": sorted(d.name for d in (group / "devices").glob("*")),
             "reset": read(p / "reset_method"),
         }
-        if p != USB and group.exists():
+        if group.exists():
             nodes.add(Path("/dev/vfio") / group.resolve().name)
             nodes.update(
                 Path("/dev/vfio/devices") / d.name
@@ -83,13 +98,7 @@ def hardware():
         if GPU.exists()
         else None,
     }
-    devices["usb"] = {
-        "yubico_on_controller": any(
-            read(p) == "1050" for p in USB.glob("usb*/**/idVendor")
-        )
-        if USB.exists()
-        else None
-    }
+    devices["usb"] = {p.name: usb_inventory(p) for p in (USB, PCI / "0000:02:00.0")}
     for subsystem, prefix, owner in [
         ("drm", "dri", GPU),
         ("graphics", "", GPU),

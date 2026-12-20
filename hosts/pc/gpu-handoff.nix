@@ -22,6 +22,7 @@ let
             "@windowsControl@"
             "@windowsHypervVendorTrial@"
             "@windowsPerformance@"
+            "@windowsUsb@"
           ]
           [
             gate
@@ -31,6 +32,7 @@ let
             (if config.my.pc.gpuHandoff.windowsControl then "yes" else "no")
             (if config.my.pc.gpuHandoff.windowsHypervVendorTrial then "yes" else "no")
             (if config.my.pc.gpuHandoff.windowsPerformance then "yes" else "no")
+            (if config.my.pc.gpuHandoff.windowsUsb then "yes" else "no")
           ]
           (import ./model-script.nix ./gpu-handoff.py);
     checkPhase = ''
@@ -47,6 +49,10 @@ let
         stop           Shut down VGA-only Windows normally; close its web console.
         drop           Give Windows the RX 7800 XT and HDMI audio. Keep virtual VGA.
                        Busy model jobs block the switch. Niri quits without unlocking.
+        ${lib.optionalString config.my.pc.gpuHandoff.windowsUsb ''
+          USB (drop/get) All ports of 0e:00.3 follow Windows until shutdown; 02:00.0 stays on Linux.
+                         Eject mounted USB disks before switching. VGA-only start leaves USB alone.
+        ''}
         get            Shut down passthrough Windows normally and return the GPU to Linux.
                        Restore desktop autologin, the existing idle lock and an empty router.
         get --headless  Legacy alias for get. No mode injects a synthetic HDMI display.
@@ -99,6 +105,7 @@ in
     windowsControl = lib.mkEnableOption "the dedicated Windows GPU/Sunshine control channel under attended testing";
     windowsHypervVendorTrial = lib.mkEnableOption "a temporary Windows Hyper-V vendor ID for AMD physical display detection testing";
     windowsPerformance = lib.mkEnableOption "the PC-only 14-vCPU, 53-GiB GPU passthrough and transactional ZFS ARC budget";
+    windowsUsb = lib.mkEnableOption "libvirt-managed PC xHCI passthrough during Windows GPU handoff";
     splitPciTrial = lib.mkEnableOption ''
       the PC-only trial that separates guest shutdown from native PCI reattach
     '';
@@ -121,6 +128,10 @@ in
         {
           assertion = !config.my.pc.gpuHandoff.windowsControl || config.my.pc.gpuHandoff.splitPciTrial;
           message = "PC Windows GPU control requires split PCI return";
+        }
+        {
+          assertion = !config.my.pc.gpuHandoff.windowsUsb || config.my.pc.gpuHandoff.windowsControl;
+          message = "PC USB passthrough requires the controlled split handoff";
         }
       ];
       systemd.tmpfiles.rules = lib.optionals config.my.pc.gpuHandoff.windowsControl [

@@ -15,7 +15,7 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 
 Pi 用 `/strata` 手动加载或切换 `unsloth/Qwen4` 和 `AtomicChat-Qwen4`，用 `/strata stop` 卸载。参见[部署、迁移与实测](./STRATA.md)和[本地生图](./QWEN-IMAGE.md)。
 
-## `vpc` — RX 7800 XT 交接（仅 PC）
+## `vpc` — RX 7800 XT 和 USB 控制器交接（仅 PC）
 
 - `vpc start` / `vpc stop`：虚拟 VGA 模式，Linux 保留 AMD 显卡和推理；Windows 不启动 Sunshine。
 - `vpc drop`：先阻止新推理和生图；有活跃作业（包括模型切换或下载）就拒绝，不取消任务。若模型已加载但空闲，通过路由正常卸载并确认 worker 已退出；再把 ZFS ARC 有效上限临时收至最多 3 GiB，等待实际回收且 `MemAvailable` 至少 57 GiB。之后退出图形会话，并在解绑 PCI 和启动 Windows 前复查余量，留至少 4 GiB 启动余量。日志区分模型卸载前、卸载后和 ARC 回收后的可用内存；不杀其他应用、不清全局缓存。若自动回收仍不够，保持 Linux 桌面和 GPU 原样，在终端列出用户常驻内存最大的几个进程（RSS 仅供参考），让用户先保存并退出不需要的程序。按 Enter 反复复查；按 Ctrl-C 或断开终端取消，恢复 ARC 原策略并撤销交接门闩。只有达到门槛才继续；若此前已卸载空闲模型，仍可按需手动加载，不会自动抢显存。临时 XML 给 Windows 53 GiB、7 核 14 线程（逐一固定，宿主和 QEMU 模拟线程保留第 0 个物理核的两个线程），并设置用于实体 HDMI 枚举的 Hyper-V vendor ID。来宾任务启用 AMD 后启动 Windows Sunshine；持久 VGA XML、系统盘和数据盘不变。
@@ -27,6 +27,16 @@ Pi 用 `/strata` 手动加载或切换 `unsloth/Qwen4` 和 `AtomicChat-Qwen4`，
 默认不启动来宾，Linux 原生持有 GPU。Linux Sunshine 使用 Niri 的 Wayland screencopy 抓 SAMZHE `HDMI-A-2`，不把 GC553PRO 当远程画面，也不依赖 `get` 之后强制重启 Sunshine。上机前应保留 LUKS 解锁和默认启动项回退条件；构建、热激活、重启后完整往返是不同的验收阶段。
 
 `pc-win` 的 1 TB SATA 数据盘在私有持久 libvirt 定义中以 `/dev/disk/by-id/ata-…` 整盘挂载为 `sdc`，不随 GPU 交接添加或删除。宿主仍枚举它，但不要在宿主挂载、导入或清理签名；虚拟机定义备份保留在 PC 私有目录，不纳管盘内容或私有身份。板载 SATA 与网卡、NVMe 等共享 IOMMU 组，不直通整个控制器。
+
+### USB 按控制器分区，不按外设筛选
+
+- **Linux 启动、`vpc start` 和 `vpc stop`**：两块 xHCI 都归 Linux。没有 initrd 抢占、全局 `vfio-pci.ids` 或常驻 USB 转发服务；持久来宾定义中没有物理直通设备。
+- **`vpc drop`**：只在临时 XML 中增加 `0000:0e:00.3`（AMD `1022:149c`，ASUS `1043:87c0`）。用来宾空闲的 PCIe 根端口 6，地址 `06:00.0`；虚拟 xHCI 和 GPU/音频 `07:00.0/.1` 的布局不变。libvirt `managed=yes` 自动接管整块控制器，Windows 可用该区所有已插入和后插入的外设，包括 YubiKey。没有设备名单、序列号绑定或额外确认。切换前请在当前系统先安全卸载使用中的 USB 存储。
+- **`vpc get`**：Windows 正常关机后由 libvirt 自动归还控制器，检查原生 `xhci_hcd`、配置空间及两组根端口。GPU 仍走独立的分段回收；`drop --detach-only` 不碰 USB。USB 回收异常只报告，不强行复位、解绑或重试。
+
+现场用 USB 2.0 设备测到 `0e:00.3` 下四条路径，其中 C 口 `3-3` 属于直通区。另一个 C 口 `1-8` 在 `02:00.0`，这块芯片组控制器与网卡、SATA 和 NVMe 同组，始终留给 Linux。总线号可变，以 `vpc status --json` 的 `hardware.usb` 和 PCI 地址为准。两个控制器在启动时均可用于 Linux；Windows 运行期间如需在 Linux 上触摸认证，请把 Key 插在保留区。设备归属不改变任何认证登记。
+
+PCI 直通也包括 `0e:00.3` 的 SuperSpeed 通道，不能只交出 USB 2.0 或排除单个设备；USB 2.0 探针不能验证高速接线。控制器须独占 IOMMU 组、复位方式为 `pm`；同一上游下的其他 PCI 功能不交出，不复位共享上游桥。启动前验证 PCI 身份和空闲地址，来宾暂停时核验三个 PCI 功能、各自的管理模式和 QEMU 实际 VFIO 节点，不允许额外 USB 设备直通。
 
 ### 历史故障与备用诊断
 

@@ -21,6 +21,14 @@ XML = """<domain type="kvm"><name>pc-win</name><uuid>fixture</uuid>
 <graphics type="vnc" socket="/run/pc-win-console/vnc.sock"/><video><model type="vga"/></video>
 <controller type="pci" index="1"><address type="pci" bus="0x0" slot="0x2" function="0" multifunction="on"/></controller>
 </devices></domain>"""
+USB_XML = XML.replace(
+    "</devices>",
+    """<controller type="pci" index="6" model="pcie-root-port">
+    <target chassis="6" port="0x15"/><address type="pci" domain="0" bus="0" slot="0x02" function="0x5"/>
+    </controller><controller type="usb" model="qemu-xhci"/>
+    <disk device="disk"><source dev="/dev/disk/by-id/fixture"/><target dev="sdc"/></disk>
+    </devices>""",
+)
 
 
 class HandoffTests(unittest.TestCase):
@@ -47,6 +55,215 @@ class HandoffTests(unittest.TestCase):
             h.set("managed", "yes")
         self.assertEqual(ET.tostring(split), build(XML))
         self.assertEqual(ET.fromstring(XML).findall("devices/hostdev"), [])
+
+    def test_usb_only_adds_one_managed_function_to_transient_drop(self):
+        build = api["candidate"]
+        options = {"split": True, "windows_control": True}
+        doc = ET.fromstring(build(USB_XML, usb=True, **options))
+        hosts = doc.findall("devices/hostdev")
+        self.assertEqual([h.get("managed") for h in hosts], ["no", "no", "yes"])
+        usb = hosts[-1]
+        self.assertEqual(usb.get("type"), "pci")
+        self.assertEqual(
+            usb.find("source/address").attrib,
+            {
+                "domain": "0x0000",
+                "bus": "0x0e",
+                "slot": "0x00",
+                "function": "0x3",
+            },
+        )
+        self.assertEqual(
+            usb.find("address").attrib,
+            {
+                "type": "pci",
+                "domain": "0x0000",
+                "bus": "0x06",
+                "slot": "0x00",
+                "function": "0x0",
+            },
+        )
+        self.assertNotIn(api["USB_BDF"], api["PCI"])
+        doc.find("devices").remove(usb)
+        self.assertEqual(ET.tostring(doc), build(USB_XML, **options))
+        self.assertFalse(ET.fromstring(USB_XML).findall("devices/hostdev"))
+        with self.assertRaises(Refused):
+            api["change_pci_binding"](api["USB_BDF"], detach=True)
+
+    def test_usb_requires_controlled_drop_and_free_existing_root_port(self):
+        for base, control in [
+            (XML, True),
+            (USB_XML, False),
+            (USB_XML.replace('function="0x5"', 'function="0x4"'), True),
+            (
+                USB_XML.replace(
+                    "<devices>",
+                    '<devices><sound><address type="pci" bus="0x06" slot="0" function="0"/></sound>',
+                ),
+                True,
+            ),
+            (USB_XML.replace("<devices>", '<devices><redirdev bus="usb"/>'), True),
+            (
+                USB_XML.replace("<devices>", '<devices><interface type="hostdev"/>'),
+                True,
+            ),
+        ]:
+            with self.subTest(control=control), self.assertRaises(Refused):
+                api["candidate"](base, split=True, windows_control=control, usb=True)
+
+    def test_usb_controller_scope_and_ownership_not_peripherals(self):
+        verify = api["verify_usb_controller"]
+        with TemporaryDirectory() as folder:
+            pci = Path(folder)
+            bridge = pci / "0000:00:08.1"
+            node = bridge / api["USB_BDF"]
+            node.mkdir(parents=True)
+            (pci / node.name).symlink_to(node)
+            for i in (0, 1, 4):
+                (bridge / f"0000:0e:00.{i}").mkdir()
+            for driver in ("xhci_hcd", "vfio-pci"):
+                (pci / driver).mkdir()
+            other = pci / api["LINUX_USB_BDF"]
+            other.mkdir()
+            (other / "driver").symlink_to(pci / "xhci_hcd")
+            (node / "driver").symlink_to(pci / "xhci_hcd")
+            (bridge / "vendor").write_text("0x1022")
+            (bridge / "device").write_text("0x1484")
+            group = node / "iommu_group/devices"
+            group.mkdir(parents=True)
+            (group / node.name).symlink_to(node)
+            (node / "config").write_bytes(bytes.fromhex("22109c14"))
+            for key, value in {
+                "vendor": "0x1022",
+                "device": "0x149c",
+                "class": "0x0c0330",
+                "subsystem_vendor": "0x1043",
+                "subsystem_device": "0x87c0",
+                "driver_override": "(null)",
+                "reset_method": "pm",
+            }.items():
+                (node / key).write_text(value)
+            for hub, speed in (("usb9", "480"), ("usb10", "10000")):
+                (node / hub).mkdir()
+                (node / hub / "maxchild").write_text("4")
+                (node / hub / "speed").write_text(speed)
+            verify(pci=pci)
+            for path, vendor in (("usb9/9-3", "1050"), ("usb10/10-2", "ffff")):
+                (node / path).mkdir()
+                (node / path / "idVendor").write_text(vendor)
+            verify(pci=pci)
+            for key, value in (
+                ("reset_method", b"bus"),
+                ("config", b"\xff" * 4),
+                ("device", b"0x43ee"),
+                ("driver_override", b"vfio-pci"),
+                ("usb9/maxchild", b"8"),
+            ):
+                original = (node / key).read_bytes()
+                (node / key).write_bytes(value)
+                with self.subTest(key=key), self.assertRaises(Refused):
+                    verify(pci=pci)
+                (node / key).write_bytes(original)
+            (group / other.name).symlink_to(other)
+            with self.assertRaisesRegex(Refused, "not isolated"):
+                verify(pci=pci)
+            (group / other.name).unlink()
+            (node / "driver").unlink()
+            (node / "driver").symlink_to(pci / "vfio-pci")
+            (node / "driver_override").write_text("vfio-pci")
+            (node / "config").unlink()  # Never read live config in guest mode.
+            verify(guest=True, pci=pci)
+            with self.assertRaisesRegex(Refused, "native driver"):
+                verify(pci=pci)
+            (other / "driver").unlink()
+            (other / "driver").symlink_to(pci / "vfio-pci")
+            with self.assertRaisesRegex(Refused, "Linux USB"):
+                verify(guest=True, pci=pci)
+
+    def test_running_usb_rejects_other_controller_relocation_or_unmanaged(self):
+        verify = api["verify_runtime_xml"]
+        live = api["candidate"](USB_XML, split=True, windows_control=True, usb=True)
+        calls = []
+        with patch.dict(
+            verify.__globals__,
+            {
+                "drivers": lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+                "verify_usb_controller": lambda *, guest: calls.append(guest),
+                "virsh": lambda *a, **k: USB_XML if "--inactive" in a else active,
+            },
+        ):
+            active = live
+            verify(USB_XML, split=True, usb=True)
+            self.assertEqual(calls, [True])
+            with self.assertRaises(Refused):
+                verify(USB_XML, split=True, usb=False)
+            for old, new in (
+                (b'bus="0x0e"', b'bus="0x02"'),
+                (b'bus="0x06"', b'bus="0x03"'),
+                (b'managed="yes"', b'managed="no"'),
+                (b"</devices>", b'<hostdev type="usb"/></devices>'),
+            ):
+                active = live.replace(old, new)
+                with self.subTest(old=old), self.assertRaises(Refused):
+                    verify(USB_XML, split=True, usb=True)
+            self.assertEqual(calls, [True])
+
+    def test_vfio_fds_match_exact_controller_not_just_a_count(self):
+        verify = api["verify_guest_fds"]
+        with TemporaryDirectory() as folder:
+            pci = Path(folder)
+            groups, chars = {"/dev/kvm", "/dev/vfio/vfio"}, {"/dev/kvm", "/dev/iommu"}
+            for i, bdf in enumerate((*api["PCI"], api["USB_BDF"]), 31):
+                group = pci / str(i)
+                group.mkdir()
+                (pci / bdf / "vfio-dev" / f"vfio{i}").mkdir(parents=True)
+                (pci / bdf / "iommu_group").symlink_to(group)
+                groups.add(f"/dev/vfio/{i}")
+                chars.add(f"/dev/vfio/devices/vfio{i}")
+            verify(groups, usb=True, pci=pci)
+            verify(chars, usb=True, pci=pci)
+            verify(groups - {"/dev/vfio/33"}, usb=False, pci=pci)
+            for fds in (
+                groups - {"/dev/vfio/33"},
+                groups | {"/dev/vfio/15"},
+                groups | {"/dev/bus/usb/003/004"},
+                (chars - {"/dev/vfio/devices/vfio33"}) | {"/dev/vfio/devices/vfio15"},
+            ):
+                with self.assertRaisesRegex(Refused, "FDs"):
+                    verify(fds, usb=True, pci=pci)
+
+    def test_get_uses_recorded_usb_mode_and_verifies_return_without_rebinding(self):
+        fn = api["get_gpu"]
+        events = []
+        for usb in (False, True):
+            with TemporaryDirectory() as folder:
+                gate = Path(folder) / "gate"
+                marker = {"uuid": "fixture", "split_pci": True, "bridge_pm": {}}
+                if usb:
+                    marker["windows_usb"] = True
+                gate.write_text(json.dumps(marker))
+                events.clear()
+                with patch.dict(
+                    fn.__globals__,
+                    {
+                        "GATE": gate,
+                        "WINDOWS_USB": not usb,
+                        "virsh": lambda *a, **k: XML,
+                        "vm_state": lambda: "running",
+                        "drivers": lambda: dict.fromkeys(api["PCI"], "vfio-pci"),
+                        "assert_bridge_power_held": lambda _: None,
+                        "verify_runtime_xml": lambda *a, **k: events.append(k["usb"]),
+                        "shutdown_guest": lambda _: events.append("shutdown"),
+                        "console_stop": lambda: None,
+                        "finish_split_pci_return": lambda *a, **k: events.append("GPU"),
+                        "verify_usb_controller": lambda: events.append("USB verified"),
+                        "change_pci_binding": self.fail,
+                    },
+                ):
+                    fn()
+                self.assertEqual(
+                    events, [usb, "shutdown", "GPU"] + (["USB verified"] if usb else [])
+                )
 
     def test_windows_control_adds_only_a_private_serial_channel(self):
         build = api["candidate"]
@@ -935,7 +1152,9 @@ class HandoffTests(unittest.TestCase):
                 },
             ):
                 fn()
-            self.assertEqual(audits, [{"expected_state": "running", "split": False}])
+            self.assertEqual(
+                audits, [{"expected_state": "running", "split": False, "usb": False}]
+            )
             self.assertFalse(receipt.exists())
 
     def test_get_never_resumes_or_forces_paused_guest(self):

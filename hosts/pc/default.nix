@@ -86,6 +86,8 @@ in
     vfioDisableIdleD3 = true;
     windowsControl = true;
     windowsPerformance = true;
+    # Only full drop adds the mapped CPU xHCI to the temporary guest XML.
+    windowsUsb = true;
     # Only the temporary passthrough XML gets this ID. Without it Windows
     # reported AMD vDisplay instead of the physical GC553PRO and SAMZHE.
     windowsHypervVendorTrial = true;

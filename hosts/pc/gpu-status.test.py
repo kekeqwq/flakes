@@ -32,6 +32,23 @@ class Inventory(unittest.TestCase):
                 },
             )
 
+    def test_usb_inventory_only_reports_controllers(self):
+        inventory = status["usb_inventory"]
+        with tempfile.TemporaryDirectory() as folder:
+            node = Path(folder)
+            for driver in ("xhci_hcd", "vfio-pci"):
+                (node / driver).mkdir()
+            (node / "driver").symlink_to("xhci_hcd")
+            (node / "usb7/7-3").mkdir(parents=True)
+            (node / "usb8").mkdir()
+            (node / "usb7/7-3/idVendor").write_text("1050")
+            self.assertEqual(
+                inventory(node), {"driver": "xhci_hcd", "root_hubs": ["usb7", "usb8"]}
+            )
+            (node / "driver").unlink()
+            (node / "driver").symlink_to("vfio-pci")
+            self.assertEqual(inventory(node), {"driver": "vfio-pci", "root_hubs": None})
+
     def test_lock_file_is_not_lock_state(self):
         probe = status["flock_state"]
         with tempfile.TemporaryDirectory() as folder:
@@ -116,7 +133,9 @@ class Inventory(unittest.TestCase):
         self.assertEqual(self.chat("loading", [])["worker"], "transition")
         self.assertIsNone(status["observe"](status["chat"], lambda _: {}))
         entry = {"id": "AtomicChat-Qwen4", "status": {"value": "loaded"}}
-        rows = [{"id": name, "status": {"value": "unloaded"}} for name in status["MODELS"]]
+        rows = [
+            {"id": name, "status": {"value": "unloaded"}} for name in status["MODELS"]
+        ]
         unknown = {"id": "unknown", "status": {"value": "unloaded"}}
         for catalog in [[entry], [entry, entry], rows + [entry], rows[:-1] + [unknown]]:
             self.assertIsNone(
