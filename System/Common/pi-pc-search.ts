@@ -1,4 +1,8 @@
-// Only the managed PC models delegate web search to a separate provider.
+import models from "./pi-pc-models.json" with { type: "json" };
+import legacy from "./pi-pc-legacy.json" with { type: "json" };
+
+// Client-only compatibility: never list retired IDs as loadable workers.
+const managed = new Set([...Object.values(models), ...legacy]);
 export const pcSearchModel = {
   provider: "openai-codex",
   id: "gpt-6.3-astra",
@@ -14,12 +18,7 @@ export function usesPcSearch(model?: {
     !model ||
     model.api !== "openai-completions" ||
     !(model.provider === "strata" || model.provider === "llama.cpp") ||
-    ![
-      "unsloth/Qwen4",
-      "AtomicChat-Qwen4",
-      "qwen4-titan",
-      "qwen4-atomic",
-    ].includes(model.id)
+    !managed.has(model.id)
   )
     return false;
   try {

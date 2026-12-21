@@ -1,7 +1,7 @@
-// Exercise two independent Pi runtimes and the real /strata handler. The only
+// Exercise two independent Pi runtimes and the real /llm handler. The only
 // router is this in-memory fixture, including during the package install check.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,8 +10,14 @@ const origin = "https://pc.tail5e192.ts.net";
 const root = await mkdtemp(join(tmpdir(), "pi-strata-"));
 const dist = pathToFileURL(join(process.argv[2], "dist/core/")).href;
 const provider = "strata";
-const titan = "unsloth/Qwen4";
-const atomic = "AtomicChat-Qwen4";
+const ids = JSON.parse(
+  await readFile(
+    process.argv[3] ?? new URL("./pi-pc-models.json", import.meta.url),
+  ),
+);
+const { titan, muse } = ids;
+const catalog = Object.values(ids);
+assert.deepEqual(Object.keys(ids).sort(), ["muse", "titan"]);
 const writes = [];
 const errors = [];
 const sessions = [];
@@ -31,7 +37,7 @@ globalThis.fetch = async (url, options = {}) => {
       await onPoll?.(options.signal);
     }
     return Response.json({
-      data: [titan, atomic].map((id) => ({
+      data: catalog.map((id) => ({
         id,
         source: "preset",
         meta: { n_ctx: 219000 },
@@ -101,10 +107,11 @@ async function open({
       timestamp: Date.now(),
     });
   }
-  const { session } = await createAgentSessionFromServices({
-    services,
-    sessionManager,
-  });
+  const { session, modelFallbackMessage } =
+    await createAgentSessionFromServices({
+      services,
+      sessionManager,
+    });
   sessions.push(session);
   let target, status;
   await session.bindExtensions({
@@ -140,18 +147,20 @@ async function open({
     },
   });
   const runner = session.extensionRunner;
-  assert.ok(runner.getCommand("strata"));
+  assert.ok(runner.getCommand("llm"));
+  assert.ok(!runner.getCommand("strata"));
   assert.ok(!runner.getCommand("llama"));
   return {
     agentDir,
     session,
+    modelFallbackMessage,
     get status() {
       return status;
     },
     input: () => runner.emitInput("private", undefined, "interactive"),
     async select(id) {
       target = id;
-      await session.prompt(id ? "/strata" : "/strata stop");
+      await session.prompt(id ? "/llm" : "/llm stop");
       assert.deepEqual(errors, []);
       assert.equal(loaded, id);
       if (id) assert.equal(session.model.id, id);
@@ -182,10 +191,11 @@ try {
       },
     },
     async (ui) => {
-      const rows = [
-        { id: titan, owned_by: "strata", status: { value: "loaded" } },
-        { id: atomic, owned_by: "strata", status: { value: "unloaded" } },
-      ];
+      const rows = catalog.map((id) => ({
+        id,
+        source: "preset",
+        status: { value: id === titan ? "loaded" : "unloaded" },
+      }));
       for (const url of [origin, origin + ".example.org"]) {
         const choice = ui.showModels(url, rows);
         menus.push(ui.render(115).join("\n"));
@@ -195,13 +205,11 @@ try {
     },
   );
   assert.deepEqual(errors, []);
-  assert.match(menus[0], /Strata HIP/);
-  assert.match(menus[0], /unsloth\/Qwen4/);
-  assert.match(menus[0], /AtomicChat-Qwen4/);
-  assert.doesNotMatch(menus[0], /llama\.cpp/);
-  assert.doesNotMatch(menus[0], /Download model/);
+  assert.match(menus[0], /PC · LLM/);
+  for (const id of catalog) assert.ok(menus[0].includes(id), id);
+  assert.doesNotMatch(menus[0], /llama\.cpp|Strata HIP|Download model/);
   assert.match(menus[1], /Download model/);
-  assert.doesNotMatch(menus[1], /Strata HIP/);
+  assert.doesNotMatch(menus[1], /PC · LLM/);
 
   const pc = await open();
   const mba = await open();
@@ -212,17 +220,17 @@ try {
     assert.equal(session.model.reasoning, true);
     assert.deepEqual(session.model.input, ["text", "image"]);
   }
-  await mba.select(atomic);
+  await mba.select(muse);
   // Like --list-models: see the current worker, not the stale TITAN cache,
   // without depending on the interactive background timer.
   const reopened = await open({ reuse: pc.agentDir, mode: "print" });
-  assert.equal(reopened.session.model.id, atomic);
+  assert.equal(reopened.session.model.id, muse);
   await Promise.all([pc.input(), mba.input()]);
-  assert.equal(pc.session.model.id, atomic);
-  assert.equal(mba.session.model.id, atomic);
+  assert.equal(pc.session.model.id, muse);
+  assert.equal(mba.session.model.id, muse);
   await pc.select(titan);
   await Promise.all([pc.input(), mba.input(), reopened.input()]);
-  assert.equal(reopened.session.model.id, atomic); // no polling in print mode
+  assert.equal(reopened.session.model.id, muse); // no polling in print mode
   assert.equal(pc.session.model.id, titan);
   assert.equal(mba.session.model.id, titan);
   await pc.select(undefined);
@@ -231,17 +239,18 @@ try {
   assert.equal(mba.session.model.id, titan);
   assert.deepEqual(writes, [
     ["/models/unload", titan],
-    ["/models/load", atomic],
-    ["/models/unload", atomic],
+    ["/models/load", muse],
+    ["/models/unload", muse],
     ["/models/load", titan],
     ["/models/unload", titan],
   ]);
 
   const cold = await open();
-  const resumed = await open({ cloud: true, resume: atomic });
+  // Retired IDs in a recorded session must not select a cloud fallback.
+  const resumed = await open({ cloud: true, resume: "AtomicChat-Qwen4" });
   assert.equal(cold.session.model.provider, "unknown");
   assert.equal(resumed.session.model.provider, "unknown"); // no cloud fallback
-  const old = await open({ cloud: true, resume: "qwen4-atomic", legacy: true });
+  const old = await open({ cloud: true, resume: "qwen4-titan", legacy: true });
   assert.equal(old.session.model.provider, "unknown");
   loaded = titan;
   loading = true;
@@ -254,6 +263,20 @@ try {
   assert.equal(old.session.model.id, titan);
   assert.equal(cold.session.model.id, loaded);
   assert.equal(resumed.session.model.id, loaded);
+
+  // If the PC is already serving a model, make a changed selection visible
+  // on resume. Never pretend the live worker is an alias for a retired ID.
+  const retired = await open({
+    cloud: true,
+    resume: "unsloth/NemoChonk-Nano-95B-A7B",
+    mode: "print",
+  });
+  assert.equal(retired.session.model.id, titan);
+  assert.match(retired.modelFallbackMessage, /NemoChonk-Nano/);
+  assert.ok(retired.modelFallbackMessage.includes(titan));
+  const same = await open({ cloud: true, resume: titan, mode: "print" });
+  assert.equal(same.session.model.id, titan);
+  assert.equal(same.modelFallbackMessage, undefined);
 
   const before = requests;
   const cloud = await open({ cloud: true });
@@ -290,7 +313,7 @@ try {
   await pc.input();
   assert.equal(pc.session.model.id, titan);
   assert.match(pc.status, /unavailable/);
-  loaded = atomic;
+  loaded = muse;
   onPoll = async () => {
     await resumed.session.setModel(cloud.session.model);
   };
@@ -309,7 +332,7 @@ try {
   assert.equal(writes.length, 5);
   assert.deepEqual(errors, []);
   console.log(
-    "Pi /strata: two clients, cold discovery, both directions, stop, interrupted sync and cloud isolation passed",
+    "Pi /llm: two models, two clients, cold discovery, stop, interrupted sync and cloud isolation passed",
   );
 } finally {
   for (const session of sessions) {

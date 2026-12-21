@@ -1,3 +1,4 @@
+import fcntl
 import importlib.util
 import io
 import json
@@ -13,7 +14,7 @@ spec.loader.exec_module(worker)
 
 
 class SwitchTests(unittest.TestCase):
-    def run_job(self, state, busy=False, broken=False, disconnected=False, blocked=False, selected="unsloth/Qwen4"):
+    def run_job(self, state, busy=False, broken=False, disconnected=False, blocked=False, selected="unsloth/Qwen4-35B-A3B"):
         self.actions = []
         self.after = state
         self.output = io.BytesIO()
@@ -24,13 +25,17 @@ class SwitchTests(unittest.TestCase):
                 return {"data": [{"id": name, "status": {"value": self.after if name == selected else "unloaded"}}
                                  for name in worker.MODELS]}
             if path.startswith("/slots?"):
-                if selected == "unsloth/Qwen4":
-                    self.assertIn("model=unsloth%2FQwen4", path)
+                self.assertIn("model=" + selected.replace("/", "%2F"), path)
                 return [{"is_processing": busy}]
             self.assertEqual(model, selected)
+            if path == "/models/load":
+                with (models.parent / ".chat-block.lock").open("rb") as f:
+                    fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
             self.actions.append(path)
             self.after = "loaded" if path.endswith("/load") else "unloaded"
         def generate(args, _log):
+            with (models.parent / ".chat-block.lock").open("rb") as f, self.assertRaises(BlockingIOError):
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
             self.actions.append("generate and exit")
             if broken:
                 raise RuntimeError("worker failed")
@@ -63,12 +68,22 @@ class SwitchTests(unittest.TestCase):
                     worker.states()
 
     def test_switch_and_restore(self):
-        for selected in ("unsloth/Qwen4", "AtomicChat-Qwen4"):
+        for selected in worker.MODELS:
             with self.subTest(model=selected):
                 self.run_job("loaded", selected=selected)
                 self.assertEqual(self.actions, ["/models/unload", "generate and exit", "/models/load"])
                 self.assertEqual(self.after, "loaded")
                 self.assertTrue(self.output.getvalue().startswith(worker.PNG))
+
+    def test_restore_does_not_evict_another_client(self):
+        previous, replacement, *_ = sorted(worker.MODELS)
+        for state in ("loading", "loaded"):
+            current = {name: "unloaded" for name in worker.MODELS}
+            current[replacement] = state
+            with patch.object(worker, "states", return_value=current), patch.object(worker, "router") as router:
+                with self.assertRaisesRegex(RuntimeError, "refusing to evict"):
+                    worker.restore(previous)
+                router.assert_not_called()
 
     def test_rollback_on_worker_failure(self):
         with self.assertRaisesRegex(RuntimeError, "worker failed"):

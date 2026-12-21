@@ -1,8 +1,9 @@
-"""One on-demand Strata worker for the Pi and image clients.
-Inference is streamed unchanged from Strata's HTTP server on private loopback.
+"""One on-demand worker (Strata HIP or llama.cpp Vulkan) for Pi and the image client.
+Only the router controls model selection. No runtime discovery or downloads.
 """
 import argparse
 from contextlib import contextmanager
+import fcntl
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,7 +14,6 @@ import select
 import signal
 import socket
 import subprocess
-import sys
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -124,6 +124,44 @@ class Rejected(Exception):
         self.status = status
 
 
+def check_media(value):
+    """llama.cpp accepts URLs; this router only accepts inline pictures."""
+    if isinstance(value, list):
+        for item in value:
+            check_media(item)
+    elif isinstance(value, dict):
+        kind = value.get('type')
+        if kind == 'image_url':
+            image = value.get('image_url')
+            url = image.get('url') if isinstance(image, dict) else None
+            if not isinstance(url, str) or not url.startswith('data:image/') or ';base64,' not in url:
+                raise Rejected(400, 'only inline base64 images are supported')
+        elif kind == 'image':
+            source = value.get('source')
+            if not isinstance(source, dict) or source.get('type') != 'base64':
+                raise Rejected(400, 'only inline base64 images are supported')
+        elif kind in ('input_audio', 'input_video', 'video_url', 'document'):
+            raise Rejected(400, 'unsupported media type')
+        if 'content' in value:
+            check_media(value['content'])
+
+
+def strata_worker_file(spec, meminfo=Path('/proc/meminfo')):
+    """Choose the prefill profile once per load, including a post-image restore."""
+    lean = spec.get('low_memory')
+    if not lean:
+        return spec['file']
+    # ARC can shrink, but is not necessarily available for an immediate GPU
+    # registration. This is a profile choice, not a replacement for Strata's guard.
+    try:
+        match = re.search(r'^MemAvailable:[ \t]+([0-9]+)[ \t]+kB[ \t]*$', meminfo.read_text(), re.M)
+        if match and int(match[1]) >= lean['below_gib'] * 1024**2:
+            return spec['file']
+    except (OSError, ValueError):
+        pass
+    return lean['file']
+
+
 class Router:
     def __init__(self, config):
         self.config = config
@@ -131,19 +169,20 @@ class Router:
         self.model = self.child = None
         self.status = 'unloaded'
         self.failures = {}
+        self.template_props = {}
         self.busy = False
 
     def catalog(self):
         with self.lock:
             self.reap()
             return {'object': 'list', 'data': [
-                {'id': model, 'object': 'model', 'owned_by': 'strata', 'source': 'preset',
+                {'id': model, 'object': 'model', 'owned_by': spec.get('backend', 'strata'), 'source': 'preset',
                  'can_remove': False, 'context_length': self.config['context'],
                  'meta': {'n_ctx': self.config['context']},
                  'architecture': {'input_modalities': ['text', 'image'], 'output_modalities': ['text']},
                  'status': {'value': self.status if self.model == model else 'unloaded',
                             **self.failures.get(model, {})}}
-                for model in self.config['models']]}
+                for model, spec in self.config['models'].items()]}
 
     def reap(self):
         if self.child is not None and self.child.poll() is not None:
@@ -169,6 +208,7 @@ class Router:
             child.wait()
         self.child = self.model = None
         self.status = 'unloaded'
+        self.template_props = {}
 
     def model_config(self, name):
         if not isinstance(name, str) or name not in self.config['models']:
@@ -191,20 +231,39 @@ class Router:
         if self.handoff_blocked():
             raise Rejected(503, 'PC GPU handoff in progress')
 
+    def check_image_job(self):
+        # The image job takes this lock before checking the catalog, and releases
+        # it before restoring the previous worker. Never wait while holding self.lock.
+        path = self.config.get('image_job_lock')
+        if path:
+            try:
+                with open(path, 'rb') as lock:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except FileNotFoundError:
+                return
+            except OSError:
+                raise Rejected(409, 'image job active or lock unavailable') from None
+
     def load(self, name):
         spec = self.model_config(name)
         with self.lock:
             self.require_gpu_admission()
+            self.check_image_job()
             self.reap()
             if self.model == name:
                 return
             if self.model is not None:
                 raise Rejected(409, 'unload the current model before loading another')
             if not all(Path(p).is_file() for p in spec['required']):
-                raise Rejected(503, 'weight shards or prepared Strata pack are missing')
-            cmd = [self.config['python'], self.config['server'], '--engine', 'strata',
-                   '--config', spec['file'], '--host', '127.0.0.1', '--port', str(self.config['worker_port']),
-                   '--offline', '--no-api-key', '--strict-model']
+                raise Rejected(503, 'model, vision projector or runtime files missing')
+            listen = ['--host', '127.0.0.1', '--port', str(self.config['worker_port']), '--offline']
+            if spec.get('backend') == 'llama.cpp':
+                cmd = [self.config['llama'], *listen, '--no-ui', '--slots', '--jinja', '-np', '1',
+                       '--alias', name, '-c', str(self.config['context']), '--no-context-shift',
+                       '--log-disable', *spec['args']]
+            else:
+                cmd = [self.config['python'], self.config['server'], '--engine', 'strata',
+                       '--config', strata_worker_file(spec), *listen, '--no-api-key', '--strict-model']
             self.child = subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL)
             self.model, self.status = name, 'loading'
             self.failures.pop(name, None)
@@ -213,6 +272,33 @@ class Router:
     def connection(self, timeout):
         return HTTPConnection('127.0.0.1', self.config['worker_port'], timeout=timeout)
 
+    def worker_json(self, path):
+        conn = self.connection(2)
+        try:
+            conn.request('GET', path)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise ValueError('worker not ready')
+            return json.load(response)
+        finally:
+            conn.close()
+
+    def props(self, name):
+        with self.lock:
+            self.reap()
+            props = {'models_autoload': False, 'total_slots': 1,
+                     'default_generation_settings': {'n_ctx': self.config['context']}}
+            if name is not None:
+                spec = self.model_config(name)
+                if name == self.model:
+                    props.update(self.template_props)
+                if 'template' in spec:
+                    try:
+                        props['chat_template'] = Path(spec['template']).read_text()
+                    except FileNotFoundError:
+                        pass
+            return props
+
     def await_ready(self, child, name):
         deadline = time.monotonic() + 420
         while time.monotonic() < deadline:
@@ -220,22 +306,26 @@ class Router:
                 self.reap()
                 if self.child is not child:
                     return
-            ready = False
-            conn = self.connection(2)
             try:
-                conn.request('GET', '/v1/models')
-                r = conn.getresponse()
-                ready = r.status == 200 and any(x['id'] == name for x in json.load(r)['data'])
-            except (OSError, HTTPException, ValueError, KeyError):
-                pass
-            finally:
-                conn.close()
-            if ready:
-                with self.lock:
-                    if self.child is child:
-                        self.status = 'loaded'
-                return
-            time.sleep(.35)
+                if not any(x['id'] == name for x in self.worker_json('/v1/models')['data']):
+                    raise ValueError('unexpected worker model')
+                template = {}
+                if self.model_config(name).get('backend') == 'llama.cpp':
+                    # The alias alone does not prove the projector, slot or template is ready.
+                    props = self.worker_json('/props')
+                    if (props['modalities']['vision'] is not True or props['total_slots'] != 1 or
+                            props['default_generation_settings']['n_ctx'] < self.config['context'] or
+                            not props['chat_template'] or not props['chat_template_caps']['reasoning_effort_levels']):
+                        raise ValueError('unexpected worker capabilities')
+                    template = {k: props[k] for k in ('chat_template', 'chat_template_caps')}
+            except (OSError, HTTPException, ValueError, KeyError, TypeError):
+                time.sleep(.35)
+                continue
+            with self.lock:
+                if self.child is child:
+                    self.template_props = template
+                    self.status = 'loaded'
+            return
         with self.lock:
             if self.child is child:
                 self.failures[name] = {'failed': True}
@@ -250,17 +340,13 @@ class Router:
             if self.busy:
                 raise Rejected(409, 'model has an active request')
             if self.status == 'loaded':
-                conn = self.connection(2)
                 try:
-                    conn.request('GET', '/slots')
-                    resp = conn.getresponse()
-                    slots = json.load(resp)
-                    if resp.status != 200 or not slots or any(s.get('is_processing') is not False for s in slots):
-                        raise Rejected(409, 'Strata is still handling a request')
+                    slots = self.worker_json('/slots')
+                    if (not isinstance(slots, list) or len(slots) != 1 or not isinstance(slots[0], dict)
+                            or slots[0].get('is_processing') is not False):
+                        raise Rejected(409, 'cannot confirm that the worker is idle')
                 except (OSError, HTTPException, ValueError, TypeError):
-                    raise Rejected(503, 'cannot confirm that Strata is idle') from None
-                finally:
-                    conn.close()
+                    raise Rejected(503, 'cannot confirm that the worker is idle') from None
             self.kill_child()
 
     @contextmanager
@@ -270,7 +356,7 @@ class Router:
             self.require_gpu_admission()
             self.reap()
             if self.model != name or self.status != 'loaded':
-                raise Rejected(503, 'load this model in /strata first')
+                raise Rejected(503, 'load this model in /llm first')
             if self.busy:
                 raise Rejected(429, 'the PC model is already handling a request')
             self.busy = True
@@ -310,18 +396,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200, r.catalog())
             elif uri.path == '/health':
                 with r.lock:
-                    self.json(200, {'status': 'ok', 'engine': 'strata-hip',
+                    r.reap()
+                    spec = r.config['models'].get(r.model)
+                    engine = None if spec is None else (
+                        'llama.cpp-vulkan' if spec.get('backend') == 'llama.cpp' else 'strata-hip')
+                    self.json(200, {'status': 'ok', 'engine': engine, 'model': r.model,
                                     'gpu_handoff_blocked': r.handoff_blocked()})
             elif uri.path == '/props':
-                props = {'models_autoload': False,
-                         'default_generation_settings': {'n_ctx': r.config['context']}, 'total_slots': 1}
-                if name is not None:
-                    spec = r.model_config(name)
-                    try:
-                        props['chat_template'] = Path(spec['template']).read_text()
-                    except FileNotFoundError:
-                        pass
-                self.json(200, props)
+                self.json(200, r.props(name))
             elif uri.path == '/slots':
                 with r.lock:
                     r.reap()
@@ -346,7 +428,9 @@ class Handler(BaseHTTPRequestHandler):
                 request = json.loads(raw)
                 if not isinstance(request, dict):
                     raise ValueError('not an object')
-            except (ValueError, UnicodeError):
+                check_media(request.get('messages'))
+                check_media(request.get('system'))
+            except (ValueError, RecursionError):
                 raise Rejected(400, 'invalid JSON request') from None
             name = request.get('model')
             if path == '/models/load':
@@ -401,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (OSError, HTTPException):
             if not started:
-                self.error(502, 'Strata worker disconnected')
+                self.error(502, 'model worker disconnected')
         finally:
             done.set()
             if watcher is not None:
@@ -416,7 +500,7 @@ def main():
     router = Router(json.loads(args.config.read_text()))
     with ThreadingHTTPServer(('127.0.0.1', router.config['port']), Handler) as server:
         server.router = router
-        print('Strata HIP router ready; no model preloaded', flush=True)
+        print('PC model router ready; no model preloaded', flush=True)
         server.serve_forever()
 
 

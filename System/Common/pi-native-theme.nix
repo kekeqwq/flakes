@@ -16,6 +16,6 @@ package.overrideAttrs (old: {
   installCheckPhase = (old.installCheckPhase or "") + ''
     ${pkgs.nodejs}/bin/node ${./pi-native-theme.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
     ${pkgs.nodejs}/bin/node ${./pi-strata-stop.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
-    ${pkgs.nodejs}/bin/node ${./pi-strata-sync.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent"
+    ${pkgs.nodejs}/bin/node ${./pi-strata-sync.test.mjs} "$out/lib/node_modules/@earendil-works/pi-coding-agent" ${./pi-pc-models.json}
   '';
 })

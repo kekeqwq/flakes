@@ -3,6 +3,9 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import models from "./pi-pc-models.json" with { type: "json" };
+import legacy from "./pi-pc-legacy.json" with { type: "json" };
+import { pcSearchModel, usesPcSearch } from "./pi-pc-search.ts";
 import install, {
   isPcModel,
   inspectImage,
@@ -74,8 +77,39 @@ test("Rex uploads enforce the real directory, file type and no symlinks", async 
 const baseUrl = "https://pc.tail5e192.ts.net/v1";
 const img = (data) => ({ type: "image", mimeType: "image/png", data });
 
+test("Astra search only follows managed local chat models", () => {
+  assert.deepEqual(pcSearchModel, {
+    provider: "openai-codex",
+    id: "gpt-6.3-astra",
+  });
+  const pc = {
+    provider: "strata",
+    api: "openai-completions",
+    baseUrl,
+    id: models.muse,
+  };
+  for (const id of [...Object.values(models), ...legacy]) {
+    assert.ok(usesPcSearch({ ...pc, id }), id);
+  }
+  for (const change of [
+    { provider: "openai" },
+    { api: "llama-cpp-classify" },
+    { id: "future-model" },
+    { id: "AtomicChat/NemoChonk-Nano-95B-A7B" },
+    { id: "unsloth/NemoChonk-Nano-95B-A7B" },
+    { id: "AtomicChat/Qwen4-35B-A3B" },
+    { id: "AtomicChat-Qwen4" },
+    { id: "qwen4-atomic" },
+    { baseUrl: baseUrl + "?x" },
+    { baseUrl: "https://pc.tail5e192.ts.net.example.org/v1" },
+    { baseUrl: "https://pc.tail5e192.ts.net:8443/v1" },
+  ]) {
+    assert.equal(usesPcSearch({ ...pc, ...change }), false);
+  }
+});
+
 test("exact PC origin, no model ID allowlist", () => {
-  for (const id of ["unsloth/Qwen4", "AtomicChat-Qwen4", "future-model"]) {
+  for (const id of [...Object.values(models), ...legacy, "future-model"]) {
     assert.ok(isPcModel({ id, baseUrl }));
   }
   for (const url of [
@@ -92,7 +126,7 @@ test("exact PC origin, no model ID allowlist", () => {
 
 test("short call has one image and one question, no tools or redirects", async () => {
   const out = await inspectImage(
-    "AtomicChat-Qwen4",
+    models.titan,
     img("AAAA"),
     "read the battery",
     undefined,
@@ -100,7 +134,7 @@ test("short call has one image and one question, no tools or redirects", async (
       assert.equal(url, `${baseUrl}/chat/completions`);
       assert.equal(options.redirect, "error");
       const b = JSON.parse(options.body);
-      assert.equal(b.model, "AtomicChat-Qwen4");
+      assert.equal(b.model, models.titan);
       assert.equal(b.messages.length, 1);
       assert.equal(
         b.messages[0].content[0].image_url.url,
@@ -185,7 +219,7 @@ test("older read results don't use the latest tool batch's quota", async () => {
     timestamp: 1,
     content: "Inspect these screenshots",
   };
-  const model = { id: "unsloth/Qwen4", baseUrl, input: ["text", "image"] };
+  const model = { id: models.muse, baseUrl, input: ["text", "image"] };
   const previousFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (_url, opts) => {

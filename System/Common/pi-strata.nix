@@ -14,7 +14,8 @@ let
   '';
   deployment = {
     inherit endpoint host;
-    chatModels = lib.attrValues (lib.importJSON ./pi-pc-models.json);
+    chatModels =
+      lib.attrValues (lib.importJSON ./pi-pc-models.json) ++ lib.importJSON ./pi-pc-legacy.json;
     knownHosts = toString knownHosts;
     ssh = if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/ssh" else "${pkgs.openssh}/bin/ssh";
   };

@@ -142,6 +142,7 @@ def processes(nodes):
                     "qemu-system",
                     ".qemu-system",
                     "strata",
+                    "llama-server",
                 )
             ):
                 known.append(label)

@@ -7,7 +7,12 @@
 let
   strata = import ./strata-package.nix { inherit pkgs; };
   python = lib.getExe strata.python;
+  llama = import ./llama-titan-package.nix {
+    inherit pkgs;
+    version = "b13514";
+  };
   ids = lib.importJSON ../../System/Common/pi-pc-models.json;
+  trials = lib.importJSON ./llama-gguf.json;
   # Keep existing shards and download locks in place across upgrades/rollbacks.
   models = "/home/keke/.local/share/pc-llama/models";
   # Existing packs reference this directory. Its name is not an engine version pin.
@@ -21,43 +26,21 @@ let
   upstream = "http://127.0.0.1:${toString port}";
   tailscale = lib.getExe' config.services.tailscale.package "tailscale";
   jq = lib.getExe pkgs.jq;
-  names = {
-    titan = "Qwen4-35B-A3B-UD-Q4_K_M";
-    atomic = "Qwen4-35B-A3B-Uncensored-AD-IQ3_S";
-  };
-  worker =
-    key: base:
+  qwenBase = "Qwen4-35B-A3B-UD-Q4_K_M";
+  qwenWorker =
     let
+      key = "titan";
       draft = "${packs}/${key}-mtp";
       folder = "${packs}/${key}";
       pack = "${folder}/pack";
       trunk = "${folder}/trunk.gguf";
-      ple = "${models}/${key}/${base}-00002-of-00002.gguf";
+      ple = "${models}/${key}/${qwenBase}-00002-of-00002.gguf";
       projector = "${models}/${key}/mmproj-bf16.gguf";
       template = "${pack}/tokenizer/chat_template.jinja";
-    in
-    {
-      inherit template;
-      # Both Qwen variants can repeat a no-op edit across successive tool calls.
-      # This is independent of Atomic's single-generation reasoning guard.
-      recover_failed_commands = true;
-      required = [
-        trunk
-        ple
-        projector
-        template
-        "${pack}/native_experts.txt"
-        "${pack}/dense.bin"
-        profile
-        "${draft}/dense.bin"
-        "${draft}/dense.txt"
-        "${draft}/experts.bin"
-        "${draft}/experts.txt"
-        "${draft}/draft_vocab.bin"
-      ];
-      file = pkgs.writeText "pc-strata-${key}.json" (
-        builtins.toJSON (
-          {
+      workerFile =
+        lowMemory:
+        pkgs.writeText "pc-strata-${key}${lib.optionalString lowMemory "-lean"}.json" (
+          builtins.toJSON {
             exe = "${strata}/bin/strata";
             cwd = state;
             log = "${state}/${key}-engine.log";
@@ -79,8 +62,14 @@ let
               profile
               "--expert-cache"
               "auto"
+              # Keep the GPU cache's complement plus the slots borrowed during
+              # prefill (14.85 / 12.22 GiB total), not every GPU expert twice.
+              "--resident-budget-gib"
+              "15"
+              "--ram-keep-gib"
+              "6"
               "--prefill"
-              "16384"
+              (if lowMemory then "4096" else "16384")
               "--max-context"
               (toString context)
               "--kv"
@@ -117,26 +106,105 @@ let
               mmproj = projector;
               model = trunk;
               gpu = false;
+              # Let the native reader resize small signs before encoding. No
+              # client-side recompression, cropping or extra inspection request.
+              min_tokens = 384;
               max_tokens = 1024;
             };
-            # On gfx1101 the mixed short-prefill path changed tool selection
-            # on TITAN and repeated some successful Pi reads on Atomic.
-            env.STRATA_PREFILL_CPU_SHARE = "0";
+            env = {
+              # The mixed short-prefill path changed tool selection on gfx1101.
+              STRATA_PREFILL_CPU_SHARE = "0";
+              # Request O_DIRECT into aligned CPU buffers for the expert tier
+              # only. Buffered fallback remains possible on unsupported filesystems.
+              STRATA_UNBUFFERED_LOAD = "1";
+            }
+            // lib.optionalAttrs lowMemory {
+              # Allocate parked KV and checkpoints on demand. Keep the same
+              # conversation cache size, slots, RAM floor and no-spill policy.
+              STRATA_PARK_SEGPOOL_MIB = "0";
+              STRATA_CKPT_POOL_READY = "0";
+            };
           }
-          // lib.optionalAttrs (key == "atomic") {
-            # Recover once from a reasoning loop; never disguise a true length stop.
-            reasoning_loop_recovery = "recover";
-          }
-        )
-      );
+        );
+    in
+    {
+      inherit template;
+      # Detect failed command loops across successive Qwen tool calls.
+      recover_failed_commands = true;
+      required = [
+        trunk
+        ple
+        projector
+        template
+        "${pack}/native_experts.txt"
+        "${pack}/dense.bin"
+        profile
+        "${draft}/dense.bin"
+        "${draft}/dense.txt"
+        "${draft}/experts.bin"
+        "${draft}/experts.txt"
+        "${draft}/draft_vocab.bin"
+      ];
+      file = workerFile false;
+      # ~21 GiB observed at startup + 6 GiB headroom + room for cache growth.
+      low_memory = {
+        below_gib = 30;
+        file = workerFile true;
+      };
     };
+  # Muse uses Vulkan, with the same single-worker router as Qwen.
+  llamaArgs = lib.cli.toCommandLine (name: {
+    option = "--${name}";
+    sep = null;
+    explicitBool = false;
+  });
+  museWorker =
+    let
+      weight = "${models}/muse/${baseNameOf trials.muse.file}";
+      projector = "${models}/muse/mmproj.gguf";
+    in
+    {
+      backend = "llama.cpp";
+      required = [
+        weight
+        projector
+      ];
+      args = llamaArgs {
+        model = weight;
+        mmproj = projector;
+        no-mmproj-offload = true;
+        image-max-tokens = 1024;
+        fit = "off";
+        gpu-layers = "all";
+        flash-attn = "on";
+        cache-type-k = "q8_0";
+        cache-type-v = "q8_0";
+        threads = 8;
+        threads-batch = 8;
+        batch-size = 2048;
+        ubatch-size = 1024;
+        cache-ram = 1024;
+        cors-origins = "localhost";
+        temp = "1.0";
+        reasoning-effort = "low";
+        top-p = "0.95";
+        top-k = 64;
+        min-p = 0;
+      };
+    };
+  workers = {
+    titan = qwenWorker;
+    muse = museWorker;
+  };
   routerConfig = pkgs.writeText "pc-strata-router.json" (
     builtins.toJSON {
       inherit port context python;
       worker_port = workerPort;
       gpu_handoff_gate = import ./gpu-handoff-gate.nix;
+      image_job_lock = "/home/keke/.local/share/pc-qwen-image/.chat-block.lock";
       server = "${strata}/share/strata/serve/server.py";
-      models = lib.mapAttrs' (key: base: lib.nameValuePair ids.${key} (worker key base)) names;
+      llama = "${llama}/bin/llama-server";
+      models = lib.mapAttrs' (key: spec: lib.nameValuePair ids.${key} spec) workers;
     }
   );
   prepare = pkgs.writeShellApplication {
@@ -149,11 +217,12 @@ let
       umask 077
       draft=false
       if [[ ''${1:-} == --mtp ]]; then draft=true; shift; fi
-      case "''${1:-titan}" in
-        titan) key=titan; shard=${lib.escapeShellArg "${models}/titan/${names.titan}-00001-of-00002.gguf"} ;;
-        atomic) key=atomic; shard=${lib.escapeShellArg "${models}/atomic/${names.atomic}-00001-of-00002.gguf"} ;;
-        *) echo 'usage: pc-strata-prepare [--mtp] [titan|atomic]' >&2; exit 2 ;;
-      esac
+      if [[ $# -gt 1 || ''${1-titan} != titan ]]; then
+        echo 'usage: pc-strata-prepare [--mtp] [titan]' >&2
+        exit 2
+      fi
+      key=titan
+      shard=${lib.escapeShellArg "${models}/titan/${qwenBase}-00001-of-00002.gguf"}
       test -r "$shard"
       root=${lib.escapeShellArg packs}
       mkdir -p "$root"
@@ -180,17 +249,28 @@ let
   };
   fetchModels = pkgs.writeShellApplication {
     name = "pc-strata-fetch-models";
-    runtimeInputs = with pkgs; [
-      coreutils
-      curl
-      util-linux
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.jq
+      pkgs.util-linux
     ];
     text = ''
+      export PC_GGUF_MANIFEST=${./llama-gguf.json}
       exec ${pkgs.bash}/bin/bash ${./strata-models.sh} "$@"
     '';
   };
 in
 {
+  assertions = [
+    {
+      assertion =
+        builtins.attrNames trials == [ "muse" ]
+        && builtins.attrNames workers == builtins.attrNames ids
+        && lib.allUnique (lib.attrValues ids);
+      message = "PC worker keys and unique Pi model IDs must match";
+    }
+  ];
   system.build = {
     pcStrataRouter = routerConfig;
     pcStrataFetch = fetchModels;
@@ -202,7 +282,7 @@ in
   ];
 
   systemd.services.pc-strata = {
-    description = "PC Strata HIP router (Qwen4: Unsloth / AtomicChat)";
+    description = "PC LLM router (Strata HIP / llama.cpp Vulkan)";
     wantedBy = [ "multi-user.target" ];
     unitConfig.RequiresMountsFor = [
       models
@@ -219,6 +299,9 @@ in
       MemoryMax = "54G";
       ExecStart = "${python} ${./strata-router.py} ${routerConfig}";
       NoNewPrivileges = true;
+      # Both runtimes are offline. Tailscale Serve and the worker use loopback.
+      IPAddressDeny = "any";
+      IPAddressAllow = "localhost";
       ProtectSystem = "strict";
       ProtectHome = "read-only";
       PrivateTmp = true;
@@ -230,7 +313,7 @@ in
   # Serve state normally survives reboot. Also recover an empty Serve config
   # after tailscaled starts, without overriding other routes or enabling Funnel.
   systemd.services.pc-strata-serve = {
-    description = "Publish PC Strata to the tailnet only";
+    description = "Publish PC LLM router to the tailnet only";
     wantedBy = [ "multi-user.target" ];
     after = [ "tailscaled.service" ];
     requires = [ "tailscaled.service" ];

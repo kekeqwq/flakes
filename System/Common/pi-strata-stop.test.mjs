@@ -10,7 +10,7 @@ register({
   on() {},
   registerProvider() {},
   registerCommand(name, options) {
-    assert.equal(name, "strata");
+    assert.equal(name, "llm");
     command = options;
   },
 });
@@ -70,10 +70,10 @@ try {
   assert.match(messages.at(-1).text, /Usage:/);
   await command.handler("stop", ctx);
   assert.deepEqual(unloaded, ["live", "sleep", "load"]);
-  assert.match(messages.at(-1).text, /All Strata models unloaded/);
+  assert.match(messages.at(-1).text, /All models unloaded/);
   await command.handler("stop", ctx);
   assert.equal(unloaded.length, 3);
-  assert.match(messages.at(-1).text, /No Strata models are loaded/);
+  assert.match(messages.at(-1).text, /No models are loaded/);
   models.set("live", "loaded");
   models.set("sleep", "sleeping");
   fail = "live";
@@ -86,5 +86,5 @@ try {
   globalThis.fetch = originalFetch;
 }
 console.log(
-  "Pi /strata stop: unloads workers, keeps downloads, reports partial failure",
+  "Pi /llm stop: unloads workers, keeps downloads, reports partial failure",
 );

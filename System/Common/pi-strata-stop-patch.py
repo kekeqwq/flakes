@@ -1,4 +1,4 @@
-"""Use Pi's built-in router client for Strata, not a second inference runtime."""
+"""Expose Pi's router client as /llm. Keep the strata login and session provider ID."""
 
 import sys
 from pathlib import Path
@@ -20,22 +20,22 @@ def patch(path, replacements):
 patch(src / "extensions/index.ts", [('name: "llama.cpp"', 'name: "strata"')])
 patch(router / "provider.ts", [
     ('LLAMA_PROVIDER_ID = "llama.cpp"', 'LLAMA_PROVIDER_ID = "strata"'),
-    ('name: "llama.cpp', 'name: "Strata'),
-    ('message: "llama.cpp server URL"', 'message: "Strata server URL"'),
+    ('name: "llama.cpp', 'name: "LLM router'),
+    ('message: "llama.cpp server URL"', 'message: "LLM router URL"'),
     ('LLAMA_BASE_URL', 'STRATA_BASE_URL'),
     ('LLAMA_API_KEY', 'STRATA_API_KEY'),
 ])
 patch(src / "modes/interactive/interactive-mode.ts", [
     ('providerId === "llama.cpp"', 'providerId === "strata"'),
     ('No llama.cpp models are available. Use /llama to download or load',
-     'No Strata models are available. Use /strata to load'),
-    ('select a llama.cpp model', 'select a Strata model'),
+     'No local models are available. Use /llm to load'),
+    ('select a llama.cpp model', 'select a local model'),
 ])
 patch(router / "client.ts", [
-    ('reach llama.cpp server', 'reach Strata server'),
-    ('llama.cpp returned', 'Strata returned'),
-    ('llama.cpp router mode', 'Strata router mode'),
-    ('llama.cpp SSE', 'Strata SSE'),
+    ('reach llama.cpp server', 'reach LLM router'),
+    ('llama.cpp returned', 'LLM router returned'),
+    ('llama.cpp router mode', 'multi-model router mode'),
+    ('llama.cpp SSE', 'LLM router SSE'),
 ])
 
 # The PC only accepts explicit loading from its fixed catalog, one at a time.
@@ -44,10 +44,10 @@ patch(router / "ui.ts", [
      'const pc = isPcRouter(serverUrl);\n\t\tconst sorted = classifyLlamaModels(models)'),
     ('{ value: DOWNLOAD_VALUE, label: "Download model…", description: "Hugging Face owner/repository[:quant]" },',
      '...(pc ? [] : [{ value: DOWNLOAD_VALUE, label: "Download model…", description: "Hugging Face owner/repository[:quant]" }]),'),
-    ('"llama.cpp models", [new Text', '"Strata models", [new Text'),
-    ('"llama.cpp models",', 'pc ? "PC · Strata HIP" : "Strata models",'),
+    ('"llama.cpp models", [new Text', '"LLM models", [new Text'),
+    ('"llama.cpp models",', 'pc ? "PC · LLM" : "LLM models",'),
     ('"load/unload/download"', 'pc ? "load/unload" : "load/unload/download"'),
-    ('`llama.cpp unavailable', '`Strata unavailable'),
+    ('`llama.cpp unavailable', '`LLM router unavailable'),
 ])
 path = router / "ui.ts"
 path.write_text('import { isPcRouter } from "./pc-sync.ts";\n' + path.read_text())
@@ -55,10 +55,10 @@ path.write_text('import { isPcRouter } from "./pc-sync.ts";\n' + path.read_text(
 path = router / "index.ts"
 patch(path, [
     ('LLAMA_BASE_URL', 'STRATA_BASE_URL'),
-    ('Configure llama.cpp with /login', 'Configure Strata with /login'),
+    ('Configure llama.cpp with /login', 'Configure the LLM router with /login'),
     ('The llama.cpp server needs', 'The server needs'),
     ('"Keep loaded and load",', '...(isPcRouter(client.serverUrl) ? [] : ["Keep loaded and load"]),'),
-    ('"/llama is available in interactive mode"', '"/strata is available in interactive mode"'),
+    ('"/llama is available in interactive mode"', '"/llm is available in interactive mode"'),
 ])
 source = 'import { installPcSync, isPcRouter } from "./pc-sync.ts";\n' + path.read_text()
 old = "pi.registerProvider(provider.provider);"
@@ -70,8 +70,8 @@ source = source.replace(old, "\t\tawait followPc(ctx);\n" + old)
 old = '''	pi.registerCommand("llama", {
 		description: "Manage llama.cpp router models",
 		handler: async (_args, ctx) => {'''
-new = '''	pi.registerCommand("strata", {
-		description: "Manage Strata models (/strata stop unloads all)",
+new = '''	pi.registerCommand("llm", {
+		description: "Manage local models (/llm stop unloads all)",
 		getArgumentCompletions: (prefix) =>
 			"stop".startsWith(prefix) ? [{ value: "stop", label: "stop", description: "Unload all router models" }] : null,
 		handler: async (args, ctx) => {'''
@@ -82,7 +82,7 @@ old = '''			const client = await configuredClient(ctx);
 			await showLlamaUi(ctx, async (ui) => {'''
 new = '''			const action = args.trim();
 			if (action && action !== "stop") {
-				ctx.ui.notify("Usage: /strata or /strata stop", "warning");
+				ctx.ui.notify("Usage: /llm or /llm stop", "warning");
 				return;
 			}
 			if (action === "stop" && !ctx.isIdle()) {
@@ -111,11 +111,11 @@ new = '''			const action = args.trim();
 					if (remaining.length > 0 || failures.length > 0) {
 						ctx.ui.notify(`Stop not confirmed for: ${[...new Set([...remaining, ...failures])].join(", ")}`, "warning");
 					} else {
-						ctx.ui.notify(targets.length ? "All Strata models unloaded; router remains online." :
-							"No Strata models are loaded; router remains online.", "info");
+						ctx.ui.notify(targets.length ? "All models unloaded; router remains online." :
+							"No models are loaded; router remains online.", "info");
 					}
 				} catch (error) {
-					ctx.ui.notify(`Could not confirm Strata stopped: ${connectionErrorMessage(error)}`, "error");
+					ctx.ui.notify(`Could not confirm model unload: ${connectionErrorMessage(error)}`, "error");
 				}
 				return;
 			}
@@ -133,7 +133,10 @@ new = '''	const pc = !model && await pcStartup(modelRuntime,
 		hasExistingSession && sessionModel ? sessionModel.provider : settingsManager.getDefaultProvider());
 	if (pc) {
 		model = pc.model;
-		modelFallbackMessage = model ? undefined : "No PC model ready. Use /strata to load one.";
+		if (!model) modelFallbackMessage = "No PC model ready. Use /llm to load one.";
+		else if (modelFallbackMessage && sessionModel?.modelId !== model.id)
+			modelFallbackMessage += `. Following the loaded PC model ${model.provider}/${model.id}.`;
+		else modelFallbackMessage = undefined;
 	} else if (!model) {
 		const result = await findInitialModel({'''
 assert source.count(old) == 1, "Pi initial model fallback changed"

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import random
+import runpy
 import signal
 import socket
 import subprocess
@@ -21,12 +22,15 @@ PORT = 19933
 BENCH = f'http://127.0.0.1:{PORT}'
 VRAM = Path('/sys/bus/pci/devices/0000:0c:00.0/mem_info_vram_used')
 IDS = json.loads((Path(__file__).parent / '../../System/Common/pi-pc-models.json').read_text())
-QWEN = ('titan', 'atomic')
+LEGACY = json.loads((Path(__file__).parent / '../../System/Common/pi-pc-legacy.json').read_text())
 
 
-def qwen_id(config, key):
-    # Baselines before the public rename still serve the old names.
-    return IDS[key] if IDS[key] in config['models'] else 'qwen4-' + key
+def qwen_id(config):
+    # A deployed baseline can still serve Unsloth Qwen under its old name.
+    for name in (IDS['titan'], *LEGACY):
+        if name in config['models']:
+            return name
+    raise ValueError('No matching Unsloth Qwen worker')
 
 
 def request(base, path, data=None, timeout=4):
@@ -208,8 +212,12 @@ def run(config, name, label, root, candidate=None, long=False, recover=False, ac
         if not sock.connect_ex(('127.0.0.1', PORT)):
             raise RuntimeError('The benchmark port is already in use')
     spec = config['models'][name]
-    src = Path(spec['file'])
+    # Match the router's per-load decision; log the actual arm since available
+    # RAM can change between trials even when both use the same router JSON.
+    choose = runpy.run_path(str(Path(__file__).with_name('strata-router.py')))['strata_worker_file']
+    src = Path(choose(spec))
     worker = json.loads(src.read_text())
+    log(engine=label, model=name, test='profile', worker=src.name)
     if acceptance:
         args = worker['args']
         if args[args.index('--max-context') + 1] != '219000' or not all(Path(p).is_file() for p in spec['required']):
@@ -298,7 +306,7 @@ def run(config, name, label, root, candidate=None, long=False, recover=False, ac
                 call = out['calls'][0]
                 trial('tool-result', msgs + [{'role': 'assistant', 'content': None, 'tool_calls': [call]},
                       {'role': 'tool', 'tool_call_id': call['id'], 'content': '{"ticket":"JUNIPER-493815"}'}], tools=[tool])
-            if name == qwen_id(config, 'atomic'):
+            if recover:
                 trial('reasoning', corpus(700, 812) + '\nExplain a practical way to check Juniper and summarize in three bullets.',
                       4096, thinking=True)
         finally:
@@ -341,23 +349,22 @@ def main():
         if args.reverse:
             arms.reverse()
         passed = True
-        for key in QWEN:
-            pair = {}
-            for label, profile in arms:
-                ok, pair[label] = run(profile, qwen_id(profile, key), label, root, long=args.long, acceptance=True)
-                passed &= ok
-            # If either arm stopped early, exclude its counterpart as well.
-            common = full_budget(pair['baseline']) & full_budget(pair['tuned'])
-            log(model=IDS[key], test='matched', **{label: fixed_summary(rows, common) for label, rows in pair.items()})
-            arms.reverse()
+        pair = {}
+        for label, profile in arms:
+            ok, pair[label] = run(profile, qwen_id(profile), label, root, long=args.long, acceptance=True)
+            passed &= ok
+        # If either arm stopped early, exclude its counterpart as well.
+        common = full_budget(pair['baseline']) & full_budget(pair['tuned'])
+        log(model=IDS['titan'], test='matched', **{label: fixed_summary(rows, common) for label, rows in pair.items()})
         if not passed:
             raise SystemExit('one or more quality probes failed; inspect the paired results')
         return
-    if not args.recovery_only:
-        for key in QWEN:
-            for label, engine in [('baseline', None), ('candidate', args.candidate)]:
-                run(config, qwen_id(config, key), label, root, engine, long=args.long)
-    run(config, qwen_id(config, 'atomic'), 'candidate-recovery', root, args.candidate, recover=True)
+    name = qwen_id(config)
+    if args.recovery_only:
+        run(config, name, 'candidate-recovery', root, args.candidate, recover=True)
+    else:
+        for label, engine in [('baseline', None), ('candidate', args.candidate)]:
+            run(config, name, label, root, engine, long=args.long)
 
 
 if __name__ == '__main__':

@@ -101,7 +101,7 @@ export function installPcSync(pi: ExtensionAPI) {
       if (!idle()) return;
       if (data.some((m) => m.status.value === "loading"))
         return show(ctx, "PC: loading…");
-      if (loaded.length > 1) return show(ctx, "PC: multiple models · /strata");
+      if (loaded.length > 1) return show(ctx, "PC: multiple models · /llm");
       const id = loaded[0]?.id;
       // Refresh only on catalog changes: Pi gets the context, image and
       // thinking capabilities from /models and /props, and owns its cache.
@@ -115,7 +115,7 @@ export function installPcSync(pi: ExtensionAPI) {
         if (result.aborted || result.errors.has(provider))
           throw new Error("Catalog unavailable");
       }
-      if (!id) return show(ctx, "PC: stopped · /strata");
+      if (!id) return show(ctx, "PC: stopped · /llm");
       const model = registry.find(provider, id);
       if (!model || !pcModel(model)) return show(ctx, "PC: refreshing…");
       if (
@@ -129,7 +129,7 @@ export function installPcSync(pi: ExtensionAPI) {
         throw new Error("Cannot select PC model");
       if (!session.aborted) ctx.ui.notify(`PC: ${id}`, "info");
     } catch {
-      if (idle()) show(ctx, "PC: sync unavailable · /strata");
+      if (idle()) show(ctx, "PC: sync unavailable · /llm");
     }
   }
 

@@ -11,9 +11,9 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 
 用两块 `/dev/mapper/pcroot{a,b}` 建两项单盘 vdev（**不写 `mirror`/`raidz`**），`ashift=12`、`compression=zstd`、`atime=off`，无冗余。`pcpool/root`、`pcpool/nix` 分别在 `/`、`/nix` 早装载，`pcpool/home` 保持原生 ZFS 挂载。安装完成后正常卸载和导出池，再从 EFI 启动；Live 的开放 root SSH 不属于安装配置。构建通过不等同于冷启动双触摸验收。
 
-## Strata 本地推理
+## PC 本地推理
 
-Pi 用 `/strata` 手动加载或切换 `unsloth/Qwen4` 和 `AtomicChat-Qwen4`，用 `/strata stop` 卸载。参见[部署、迁移与实测](./STRATA.md)和[本地生图](./QWEN-IMAGE.md)。
+Pi 用 `/llm` 在 Unsloth Qwen4 和 AtomicChat Muse Glimmer 1.5 之间手动切换，用 `/llm stop` 卸载。两种引擎共用一个槽位和同一条尾网入口。参见[部署、迁移与实测](./STRATA.md)、[本地生图](./QWEN-IMAGE.md)和 [Astra 搜索](../../System/Common/PI-WEB-SEARCH.md)。
 
 ## `vpc` — RX 7800 XT 交接（仅 PC）
 

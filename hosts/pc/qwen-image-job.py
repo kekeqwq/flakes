@@ -1,5 +1,6 @@
 """Private SSH transport for Pi's image provider. stdin: one JSON line; stdout: PNG."""
 import base64
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -52,6 +53,38 @@ def restore(model):
         raise RuntimeError("another client loaded a model; refusing to evict it")
     router("/models/load", model)
     wait_state(model, "loaded", 150)
+
+
+@contextmanager
+def borrow_gpu(home):
+    # Separate from .generate.lock, which also covers restoration and vpc.
+    # Block new chat loads before checking the catalog, not just after unload.
+    restore_id = None
+    try:
+        with (home / ".chat-block.lock").open("a") as block:
+            fcntl.flock(block, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            current = states()
+            active = [name for name, value in current.items() if value != "unloaded"]
+            if len(active) > 1 or any(current[m] not in {"loaded", "sleeping"} for m in active):
+                raise RuntimeError("chat router is busy changing models")
+            model = next(iter(active), None)
+            if model and current[model] == "loaded":
+                slots = router("/slots?" + urlencode({"model": model, "autoload": "false"}))
+                if not isinstance(slots, list) or not slots or any(s.get("is_processing") is not False for s in slots):
+                    raise RuntimeError("chat model has an active request; try again later")
+            if select.select([sys.stdin], [], [], 0)[0]:
+                raise RuntimeError("image request disconnected before model switch")
+            if model:
+                restore_id = model
+                router("/models/unload", model)
+                wait_state(model, "unloaded", 60)
+            yield
+    finally:
+        if restore_id:
+            try:
+                restore(restore_id)
+            except Exception as exc:
+                raise RuntimeError(f"could not restore {restore_id}; reload it in /llm ({exc})") from exc
 
 
 def generate(command, log):
@@ -119,32 +152,11 @@ def job(sd, gate=None):
             path = Path(temp) / ("reference.png" if ref.startswith(PNG) else "reference.jpg")
             path.write_bytes(ref)
             args += ["--llm_vision", str(files[2]), "-r", str(path)]
-        current = states()
-        active = [name for name, value in current.items() if value != "unloaded"]
-        if len(active) > 1 or any(current[m] not in {"loaded", "sleeping"} for m in active):
-            raise RuntimeError("chat router is busy changing models")
-        model = next(iter(active), None)
-        if model and current[model] == "loaded":
-            slots = router("/slots?" + urlencode({"model": model, "autoload": "false"}))
-            if not isinstance(slots, list) or not slots or any(s.get("is_processing") is not False for s in slots):
-                raise RuntimeError("chat model has an active request; try again later")
-        if select.select([sys.stdin], [], [], 0)[0]:
-            raise RuntimeError("image request disconnected before model switch")
-        try:
-            if model:
-                router("/models/unload", model)
-                wait_state(model, "unloaded", 60)
-            with tempfile.TemporaryFile() as log:
-                generate(args, log)
-            png = output.read_bytes()
-            if not png.startswith(PNG) or len(png) > 12 * 1024 * 1024:
-                raise RuntimeError("worker did not produce a valid PNG")
-        finally:
-            if model:
-                try:
-                    restore(model)
-                except Exception as exc:
-                    raise RuntimeError(f"could not restore {model}; reload it in /strata ({exc})") from exc
+        with borrow_gpu(home), tempfile.TemporaryFile() as log:
+            generate(args, log)
+        png = output.read_bytes()
+        if not png.startswith(PNG) or len(png) > 12 * 1024 * 1024:
+            raise RuntimeError("worker did not produce a valid PNG")
         sys.stdout.buffer.write(png)
 
 

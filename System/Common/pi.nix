@@ -31,6 +31,8 @@ let
     cp -r ${webSearchUpstream}/src "$out"
     chmod u+w "$out" "$out/index.ts" "$out/utils.ts"
     cp ${./pi-pc-search.ts} "$out/pc-search.ts"
+    cp ${./pi-pc-models.json} "$out/pi-pc-models.json"
+    cp ${./pi-pc-legacy.json} "$out/pi-pc-legacy.json"
     substituteInPlace "$out/utils.ts" \
       --replace-fail 'import { getProviderKind } from "./api.ts";' \
         $'import { getProviderKind } from "./api.ts";\nimport { pcSearchModel, usesPcSearch } from "./pc-search.ts";' \
@@ -167,6 +169,14 @@ in
         showHardwareCursor = true;
         # If manually enabled, codemode must coexist with direct tools.
         codemode.mode = "on";
+        # Pi sends its own effort, even when the worker defaults to low.
+        modelThinkingLevels =
+          let
+            ids = lib.importJSON ./pi-pc-models.json;
+          in
+          {
+            "strata/${ids.muse}" = "low";
+          };
         compaction.modelOverrides = import ./pi-strata-compaction.nix lib;
       };
       extensions = [ ];

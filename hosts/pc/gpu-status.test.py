@@ -120,7 +120,13 @@ class Inventory(unittest.TestCase):
         return status["chat"](get)
 
     def test_router(self):
-        self.assertEqual(status["MODELS"], {"unsloth/Qwen4", "AtomicChat-Qwen4"})
+        self.assertEqual(
+            status["MODELS"],
+            {
+                "unsloth/Qwen4-35B-A3B",
+                "AtomicChat/Muse-Glimmer-1.5-30B",
+            },
+        )
         self.assertEqual(self.chat("unloaded", [])["worker"], "unloaded")
         for busy, state in [(True, "busy"), (False, "idle"), (None, "unknown")]:
             report = self.chat("loaded", [{"is_processing": busy, "prompt": "private"}])
@@ -132,7 +138,7 @@ class Inventory(unittest.TestCase):
         self.assertEqual(self.chat("loaded", [])["worker"], "unknown")
         self.assertEqual(self.chat("loading", [])["worker"], "transition")
         self.assertIsNone(status["observe"](status["chat"], lambda _: {}))
-        entry = {"id": "AtomicChat-Qwen4", "status": {"value": "loaded"}}
+        entry = {"id": "AtomicChat/Muse-Glimmer-1.5-30B", "status": {"value": "loaded"}}
         rows = [
             {"id": name, "status": {"value": "unloaded"}} for name in status["MODELS"]
         ]

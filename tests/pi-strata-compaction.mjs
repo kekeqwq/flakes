@@ -13,12 +13,17 @@ const contextWindow = 219000;
 // Representative estimate between the generic and managed thresholds.
 const handoffEstimate = 200000;
 
-for (const id of [
-  "qwen4-atomic",
+const managed = [
   "qwen4-titan",
-  "AtomicChat-Qwen4",
   "unsloth/Qwen4",
-]) {
+  "unsloth/Qwen4-35B-A3B",
+  "AtomicChat/Muse-Glimmer-1.5-30B",
+];
+assert.deepEqual(
+  Object.keys(modelOverrides).sort(),
+  managed.map((id) => `strata/${id}`).sort(),
+);
+for (const id of managed) {
   const compaction = settings.getCompactionSettings({ provider: "strata", id });
   assert.equal(compaction.reserveTokens, 32768, id);
   assert.equal(compaction.keepRecentTokens, 12288, id);
@@ -31,10 +36,10 @@ for (const id of [
 }
 const unrelated = settings.getCompactionSettings({
   provider: "openai",
-  id: "qwen4-atomic",
+  id: "qwen4-titan",
 });
 assert.deepEqual(unrelated, SettingsManager.inMemory().getCompactionSettings());
 assert.equal(shouldCompact(handoffEstimate, contextWindow, unrelated), false);
 console.log(
-  "Pi Strata: both model catalogs compact before the near-limit handoff; other providers unchanged",
+  "Pi /llm: current and legacy model IDs compact before the near-limit handoff; other providers unchanged",
 );

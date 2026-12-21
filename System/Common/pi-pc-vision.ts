@@ -124,7 +124,8 @@ export async function inspectImage(
     image.data.length > Math.ceil(maxBytes / 3) * 4
   )
     throw new Error("unsupported image or size");
-  const timeout = AbortSignal.timeout(60_000);
+  // The CPU projector and a 1K-token answer share this cancellable deadline.
+  const timeout = AbortSignal.timeout(180_000);
   const response = await send(`${origin}/v1/chat/completions`, {
     method: "POST",
     redirect: "error",
