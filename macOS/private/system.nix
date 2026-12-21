@@ -239,7 +239,6 @@ in
       "heptabase"
       "karabiner-elements"
       "marginnote" # Current cask installs MarginNote 5, not the retired v4.
-      "microsoft-outlook"
       "rex-app@snapshot"
       "surge"
       "sanyam-g/switch/switch" # Trust only this cask, not the whole tap.
