@@ -200,6 +200,13 @@ in
     enableRosetta = false;
     user = config.myuser.name;
     autoMigrate = true;
+    # Switch 1.1.0: pin the upstream cask (including its DMG checksum).
+    taps."sanyam-g/homebrew-switch" = pkgs.fetchFromGitHub {
+      owner = "Sanyam-G";
+      repo = "homebrew-switch";
+      rev = "dc9d5a7cec4b57f14e6746a67250130d34bc792e";
+      hash = "sha256-8jACPF3S95YKty3FLqU7Anj1iPxY/uwNsL6Nd4/yhII=";
+    };
     trust.taps = [
       "abue-ammar/tinycast"
     ];
@@ -235,6 +242,7 @@ in
       "microsoft-outlook"
       "rex-app@snapshot"
       "surge"
+      "sanyam-g/switch/switch" # Trust only this cask, not the whole tap.
       "squirrel-app"
       "snipaste"
       "localsend"

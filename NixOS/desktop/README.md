@@ -28,6 +28,12 @@ manager/DBus command, including multiline environment values; it starts no real
 session. The change takes effect through a system update on subsequent login,
 not by restarting an existing compositor.
 
+In fish (including SSH as the desktop user), `niri msg outputs` and other
+`niri msg` commands automatically use the sole Niri socket in the user's runtime
+directory when `NIRI_SOCKET` is unset. With multiple sessions, set `NIRI_SOCKET`
+explicitly to choose one. The lookup runs per command, so reconnecting SSH is
+not required when Niri restarts.
+
 `hosts/deck/` owns Jovian, Deck hardware/kernel/storage, hostname/host ID,
 resource limits, power-button behavior, display profiles, KMS/VA-API capture,
 and its private LAN services. Nothing in `NixOS/desktop/` imports Deck files or

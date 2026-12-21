@@ -365,6 +365,42 @@ in
       upstream = upstreamNiri;
     };
   };
+  myuser.hm.programs.fish.functions.niri = {
+    description = "Run Niri IPC from terminals outside the graphical session";
+    body = ''
+      if test "$argv[1]" != msg; or test -n "$NIRI_SOCKET"
+          command niri $argv
+          return $status
+      end
+
+      set -l runtime "$XDG_RUNTIME_DIR"
+      if test -z "$runtime"
+          set runtime /run/user/(${pkgs.coreutils}/bin/id -u)
+      end
+
+      set -l sockets
+      for socket in "$runtime"/niri.wayland-*.sock
+          if test -S "$socket"
+              set -a sockets "$socket"
+          end
+      end
+
+      switch (count $sockets)
+          case 0
+              printf 'niri: no session socket found in %s\n' "$runtime" >&2
+              return 1
+          case 1
+              set -lx NIRI_SOCKET "$sockets[1]"
+              command niri $argv
+              return $status
+          case '*'
+              printf 'niri: multiple session sockets found; set NIRI_SOCKET explicitly:\n' >&2
+              printf '  %s\n' $sockets >&2
+              return 1
+      end
+    '';
+  };
+
   # Validate again before Home Manager changes any files.
   myuser.hm.home.activation.validateNiriConfig = {
     after = [ ];
