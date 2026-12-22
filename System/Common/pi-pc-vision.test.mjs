@@ -98,6 +98,7 @@ test("Astra search only follows managed local chat models", () => {
     { id: "AtomicChat/NemoChonk-Nano-95B-A7B" },
     { id: "unsloth/NemoChonk-Nano-95B-A7B" },
     { id: "AtomicChat/Qwen4-35B-A3B" },
+    { id: "AtomicChat/Muse-Glimmer-1.5-30B" },
     { id: "AtomicChat-Qwen4" },
     { id: "qwen4-atomic" },
     { baseUrl: baseUrl + "?x" },

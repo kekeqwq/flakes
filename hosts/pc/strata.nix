@@ -9,7 +9,7 @@ let
   python = lib.getExe strata.python;
   llama = import ./llama-titan-package.nix {
     inherit pkgs;
-    version = "b13514";
+    version = "b13588";
   };
   ids = lib.importJSON ../../System/Common/pi-pc-models.json;
   trials = lib.importJSON ./llama-gguf.json;
@@ -161,7 +161,7 @@ let
   museWorker =
     let
       weight = "${models}/muse/${baseNameOf trials.muse.file}";
-      projector = "${models}/muse/mmproj.gguf";
+      projector = "${models}/muse/${baseNameOf trials.muse.projector}";
     in
     {
       backend = "llama.cpp";

@@ -47,6 +47,8 @@ in
     extraDevices.pcrootb = "/dev/disk/by-partuuid/a14ad84d-4de8-472d-9524-dd76cf45690c";
     fido2.enable = true;
   };
+  # OpenZFS 2.4.5 does not support the desktop default Linux 7.4 yet.
+  boot.kernelPackages = pkgs.linuxPackages_7_3;
   boot.supportedFilesystems = [ "zfs" ];
   boot.zfs = {
     devNodes = "/dev/mapper";

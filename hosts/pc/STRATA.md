@@ -2,18 +2,18 @@
 
 只在 `.#pc` 部署推理服务。Pi 用 `/llm` 选择模型，`/llm stop` 卸载。两款模型共用一个 219,000-token 槽位，不能同时加载。[目录](../../System/Common/pi-pc-models.json)统一用 `发布者/模型名-参数量`，不把后端、量化或本机目录名放入 ID。
 
-| 模型 ID                           | 量化      | 引擎             | 建议用途                    |
-| --------------------------------- | --------- | ---------------- | --------------------------- |
-| `unsloth/Qwen4-35B-A3B`           | UD-Q4_K_M | Strata HIP       | 日常短任务，建议开 `medium` |
-| `AtomicChat/Muse-Glimmer-1.5-30B` | IQ3_S     | llama.cpp Vulkan | 复杂推理，默认 `low`        |
+| 模型 ID                                 | 量化      | 引擎             | 建议用途                    |
+| --------------------------------------- | --------- | ---------------- | --------------------------- |
+| `unsloth/Qwen4-35B-A3B`                 | UD-Q4_K_M | Strata HIP       | 日常短任务，建议开 `medium` |
+| `nokeepai/Muse-Glimmer-1.5-30B-Unbound` | IQ3_M     | llama.cpp Vulkan | 复杂推理，默认 `low`        |
 
 `pc-strata.service` 运行路由，`pc-strata-serve.service` 管理尾网入口。命令改名不迁移 Pi 的提供方 `strata`、登录或会话。路由只监听 `127.0.0.1:9931`，子进程只监听 `127.0.0.1:9933`；Tailscale Serve 保留 `https://pc.tail5e192.ts.net`，不启用 Funnel。不在开机或收到聊天时自动加载。兼容路由提供 API，不暴露子进程的 Web UI 或运行时下载接口。卸载不会删除权重、Pi 会话或改动生图模型；活动推理不允许卸载。
 
-原 GGUF 仍在 `~/.local/share/pc-llama/models`。`pc-strata-fetch-models` 只下载校验 Unsloth Qwen4；`pc-strata-fetch-models --trials` 单独下载校验 Muse 和视觉投影（合计约 16.37 GB）。`--vision-only` 只处理所选模型的视觉文件。已存在文件校验不通过会停止，不覆盖。启动路由时不用备齐两个模型；加载只检查必需文件是否存在，不会重新计算权重散列。
+原 GGUF 仍在 `~/.local/share/pc-llama/models`。`pc-strata-fetch-models` 只下载校验 Unsloth Qwen4；`pc-strata-fetch-models --trials` 单独下载校验 Muse 和视觉投影（合计约 14.87 GB）。`--vision-only` 只处理所选模型的视觉文件。已存在文件校验不通过会停止，不覆盖。启动路由时不用备齐两个模型；加载只检查必需文件是否存在，不会重新计算权重散列。
 
 Muse 直接读取 GGUF，不需要 pack。新部署 Qwen4 时以 `keke` 运行 `pc-strata-prepare titan` 和 `pc-strata-prepare --mtp titan`。本地 pack、trunk 及草稿层沿用 `~/.local/share/pc-strata/engine-0.1.79/`。这是现有数据路径，不是运行版本；不要随引擎升级改名或重新打包。只缺草稿层时仅运行 `--mtp`，准备脚本拒绝覆盖已有目录。不要把模型、pack 或会话状态提交到 Git / Nix store。
 
-AtomicChat Qwen4 和两款 Nano 已移出路由、下载清单和 Pi 工具范围，不重定向这些模型 ID，不删除原有权重、投影、pack 或会话。两个现役模型及 [Unsloth Qwen4 旧 ID](../../System/Common/pi-pc-legacy.json) 使用 Pi 的 32,768-token 压缩预留和 12,288-token 近期保留。可用 `/props?model=unsloth%2FQwen4-35B-A3B` 核对窗口。
+AtomicChat Qwen4、旧 AtomicChat Muse 和两款 Nano 已移出路由、下载清单和 Pi 工具范围，不重定向这些模型 ID，不删除原有权重、投影、pack 或会话。Qwen 保持 32,768-token 压缩预留；Muse Unbound 使用 49,152，避免在接手长会话后等到接近满窗才压缩。两者都保留最近约 12,288 tokens。可用 `/props?model=unsloth%2FQwen4-35B-A3B` 核对窗口。
 
 PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、RustingStrata Vulkan 559.6 秒、Strata HIP 106.3 秒首字，三者均答对。Strata HIP 近满窗整卡峰值约 15.28 GiB；这不代表与 Sunshine 推流并行也有同样余量。原始输出保留在 PC `~/.local/state/pc-engine-bench/`。
 
@@ -27,7 +27,15 @@ PC 对照：同一份 216,380-token TITAN 检索，llama.cpp Vulkan 850.6 秒、
 
 ## Muse 的 219K 推理配置
 
-[权重清单](./llama-gguf.json)固定 [AtomicChat Muse](https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF/tree/bf8fdd74c85fb5203b6e015733f1a7621be8ac7d) 的版本、文件和 SHA-256。使用 `muse/` 下的 IQ3_S 权重和 F16 `mmproj.gguf`，不跟随上游后来同名的另一个文件。由 [llama.cpp b13514](https://github.com/ggml-org/llama.cpp/releases/tag/b13514) 在私有端口按需启动，不会把 Qwen4 改走 Vulkan。
+[权重清单](./llama-gguf.json)固定 [nokeepai Muse Glimmer 1.5 Unbound](https://huggingface.co/nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF/tree/84ee71a5558afac6ef8336b78fc617cd91acd821) 的版本、文件和 SHA-256。为 16 GiB 显卡选 IQ3_M 和配套 Q8_0 CPU 投影，不启用 DFlash。原 AtomicChat 权重、`mmproj.gguf` 和会话不覆盖。由 [llama.cpp b13588](https://github.com/ggml-org/llama.cpp/releases/tag/b13588) 在私有端口按需启动，Qwen4 仍走 Strata HIP。
+
+`peg-native` 是 llama.cpp 工具输出解析错误，不是 Pi `edit` 执行失败。b13588 包含[新版 Muse token-aware 解析器](https://github.com/ggml-org/llama.cpp/pull/35283)，有工具时从首个生成 token 开始约束格式。仍使用 Pi 自己的工具校验，不放宽格式或重放失败的工具调用。旧 AtomicChat 和新 Unbound 的 GGUF 内置聊天模板逐字节相同，换权重并不等于修复解析器。用这份模板和合成 `edit` 调用离线检查两版解析库：旧版要等触发条件才开启语法，新版从起始就开启；合法调用两版都能解析，手工注入畸形调用仍会被新版拒绝。这项检查不含模型采样。
+
+压缩仍走 Pi 原生 `/compact` 和自动阈值流程。Muse Unbound 在受管 PC 地址上只为摘要请求使用 `low`，请求 2,048-token 思考预算、至多 16,384-token 总输出；正常聊天保留所选思考级别。截断或空摘要不记为成功，不把会话发给其他提供方。49,152 的预留在估算上下文超过 169,848 tokens 时触发（配置窗口 219,000）。真实满窗性能、长会话压缩时间和搜索能力不能用下面旧版本成绩代替。
+
+2026-12-22 在 PC 隔离路由用构建出的 Unbound IQ3_M、配套 Q8_0 投影和 b13588 加载 219K 配置。Pi 1.10.0 在带先前 `read` 结果的合成会话中发出一次有效 `edit`，只修改临时文件指定行并继续回答。随后在另一段合成接手会话中，原生 `/compact` 用约 25.9 秒保存摘要，续聊同时找回摘要中的旧编号与保留的近期编号；正常聊天仍是 `medium`。该轮最低原始可用内存 13.92 GiB、整卡峰值 14.12 GiB，无 OOM。下载后已卸载的旧权重仍占 Linux 文件页缓存，验收前只对旧 GGUF 作定向释放建议，未清全局缓存或限制 ARC。
+
+另开一段合成长会话，继承旧模型记录的 180,008-token 用量。发送下一条消息时自动触发压缩；Muse 实际收到 142,614-token 摘要输入，随后收到 21,552-token 的压缩后输入，正常答出两个编号。自动压缩加续答约 375.6 秒；最低可用内存 14.31 GiB、整卡峰值 14.23 GiB，无 OOM。前者是模拟继承的用量，后两项来自真实 Muse 请求；不是一次 219K 满窗推理，也不代表用户原会话已经恢复。
 
 RX 7800 XT 16 GiB、5700X3D、64 GiB RAM：全层放显卡，单槽，Flash Attention、Q8_0 K/V、8 线程、batch 2048、ubatch 1024、CPU 视觉上限 1024 tokens。温度 1、top-p 0.95、top-k 64、min-p 0。Pi 和后端对 Muse 默认 `low`，可在会话中用 `/thinking` 切换 low / medium / high / xhigh；恢复会话时仍按 Pi 的会话记录处理。`off` 不保证模型完全不思考。
 

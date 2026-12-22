@@ -1,9 +1,11 @@
 """Expose Pi's router client as /llm. Keep the strata login and session provider ID."""
 
+import json
 import sys
 from pathlib import Path
 
 src = Path(sys.argv[1]) / "packages/coding-agent/src"
+muse = json.loads(Path(sys.argv[2]).read_text())["muse"]
 router = src / "extensions/llama"
 
 
@@ -141,3 +143,31 @@ new = '''	const pc = !model && await pcStartup(modelRuntime,
 		const result = await findInitialModel({'''
 assert source.count(old) == 1, "Pi initial model fallback changed"
 path.write_text(source.replace(old, new))
+
+# Keep native manual/automatic compaction, authorization and checkpointing.
+# Scope the lower effort and token budget to one summary request, not the
+# selected model, its regular tool calls, or other providers.
+path = src / "core/agent-session.ts"
+source = 'import { isPcRouter } from "../extensions/llama/pc-sync.ts";\n' + path.read_text()
+start = source.index('\tprivate async _runDefaultCompaction(')
+end = source.index('\n\tprivate _clearManualCompactionState(', start)
+block = source[start:end]
+old = '\t\treturn compact(\n\t\t\tpreparation,\n\t\t\trequest.model,'
+assert block.count(old) == 1, "Pi compaction model request changed"
+block = block.replace(old, f'''\t\tconst muse = request.model.provider === "strata" && request.model.api === "openai-completions" &&
+\t\t\trequest.model.id === {json.dumps(muse)} && isPcRouter(request.model.baseUrl);
+\t\tconst summaryModel = muse ? {{
+\t\t\t...request.model,
+\t\t\tmaxTokens: Math.min(request.model.maxTokens, 16384),
+\t\t\tsamplingParams: {{ ...request.model.samplingParams, reasoning_budget_tokens: 2048 }},
+\t\t}} : request.model;
+\t\tconst result = await compact(
+\t\t\tpreparation,
+\t\t\tsummaryModel,''')
+old = '\t\t\trequest.thinkingLevel,'
+assert block.count(old) == 1, "Pi compaction thinking request changed"
+block = block.replace(old, '\t\t\tmuse ? "low" : request.thinkingLevel,')
+old = '\t\t);\n\t}'
+assert block.count(old) == 1, "Pi compaction result changed"
+block = block.replace(old, '\t\t);\n\t\tif (muse && !result.summary.trim()) throw new Error("Muse compaction returned an empty summary");\n\t\treturn result;\n\t}')
+path.write_text(source[:start] + block + source[end:])

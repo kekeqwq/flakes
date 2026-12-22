@@ -3,9 +3,13 @@ lib:
 # prior IDs so the first turn after a handoff can compact in time.
 lib.genAttrs
   (map (id: "strata/${id}") (
-    lib.attrValues (lib.importJSON ./pi-pc-models.json) ++ lib.importJSON ./pi-pc-legacy.json
+    lib.attrValues (lib.importJSON ./pi-pc-models.json)
+    ++ lib.importJSON ./pi-pc-legacy.json
+    ++ [ "AtomicChat/Muse-Glimmer-1.5-30B" ]
   ))
-  (_: {
-    reserveTokens = 32768;
+  (model: {
+    # Start Muse's dense prefill earlier on a long cross-model handoff.
+    reserveTokens =
+      if model == "strata/${(lib.importJSON ./pi-pc-models.json).muse}" then 49152 else 32768;
     keepRecentTokens = 12288;
   })

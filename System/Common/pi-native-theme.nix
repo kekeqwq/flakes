@@ -5,7 +5,7 @@ let
     postPatch = (old.postPatch or "") + ''
       ${pkgs.python3}/bin/python3 ${./pi-native-theme-patch.py} .
       cp ${./pi-strata-sync.ts} packages/coding-agent/src/extensions/llama/pc-sync.ts
-      ${pkgs.python3}/bin/python3 ${./pi-strata-stop-patch.py} .
+      ${pkgs.python3}/bin/python3 ${./pi-strata-stop-patch.py} . ${./pi-pc-models.json}
     '';
   });
   # The outer factory accepts buildNpmPackage, not the runtime's private args.

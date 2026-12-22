@@ -1,12 +1,12 @@
 # Pi 网络搜索
 
-- `/llm` 中的两款 [PC 模型](./pi-pc-models.json)（Unsloth Qwen4、AtomicChat Muse）都注册 `web_search`，由 `openai-codex/gpt-6.3-astra` 单独执行搜索，不切换聊天模型、不发送会话历史。使用 Pi 为 Astra 解析的登录；未配置或请求失败则报错，不切换服务。
+- `/llm` 中的两款 [PC 模型](./pi-pc-models.json)（Unsloth Qwen4、Muse Unbound）都注册 `web_search`，由 `openai-codex/gpt-6.3-astra` 单独执行搜索，不切换聊天模型、不发送会话历史。使用 Pi 为 Astra 解析的登录；未配置或请求失败则报错，不切换服务。
 - 支持原生搜索的模型保留原来的 `web_search` 路由、登录和 `web-search.json` 配置。其他模型不提供搜索工具。
 - 不部署 `pi-web-access`，不读取 Chrome Cookie，不自动回退到 Gemini Web 或 DuckDuckGo。只有显式选择支持原生 Gemini 搜索的模型时，才使用其原有的提供方。
 
 查询文字和可选 URL 会发送给实际执行搜索的服务。查询由模型生成，不等于用户亲自输入的搜索词。隔离测试中，已移出目录的 AtomicChat Nano 曾在本地检索题里主动把题目的编号写进搜索参数（测试未执行搜索）。不希望调用这个工具时，用 `pi --exclude-tools web_search` 启动。已在 Pi 1.10.0 新会话验证；仅用 `--tools -web_search` 时扩展工具仍然可用。禁用这一工具不代表其他工具也断网。
 
-2026-12-21 在 Pi 1.10.0 验证两个现役 ID 都能使用 Astra，两款 Nano、AtomicChat Qwen4 和它的两个旧 ID 均不注册 PC 搜索。单独用 Muse IQ3_S、llama.cpp b13514、原生 `low` 发起中文和英文查证，MBA 审核公开参数后用真实 Pi 扩展搜索，再把完整结果交还原调用。两题各发起一次 `web_search`，均引用返回的官方链接、正确回答并停止：
+历史记录（2026-12-21）：在 Muse Unbound 迁移前，用 AtomicChat Muse IQ3_S、llama.cpp b13514、原生 `low` 发起中文和英文查证，MBA 审核公开参数后用真实 Pi 扩展搜索，再把完整结果交还原调用。两题各发起一次 `web_search`，均引用返回的官方链接、正确回答并停止：
 
 - [Python `Path.read_text` 的 `newline` 参数](https://docs.python.org/3/library/pathlib.html)：3.13，Astra 侧 10.25 秒。
 - [SQLite `RETURNING`](https://www.sqlite.org/lang_returning.html)：3.35.0，2021-03-12，Astra 侧 18.25 秒。首次搜索成功后，测试脚本等待两题共用的期限已过，第二题未能读回结果。修正测试期限后单独重跑了整个 SQLite 问答。

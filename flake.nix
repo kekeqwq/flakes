@@ -174,7 +174,8 @@
             in
             pkgs.runCommand "pi-strata-compaction-check" { } ''
               ${pkgs.lib.getExe pkgs.nodejs} ${./tests/pi-strata-compaction.mjs} \
-                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent ${overrides}
+                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent ${overrides} \
+                ${./System/Common/pi-pc-models.json}
               touch "$out"
             '';
           pi-pc-image =

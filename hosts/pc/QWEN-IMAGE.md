@@ -6,7 +6,7 @@
 
 PC 本机直接调用 `/etc/pc-qwen-image/execute`；MBA、Surface、Deck 等通过普通 tailnet SSH 调用同一后端，使用 flake 固定的 PC 公共主机密钥和各机现有的 SSH 身份，不新增端口或分发私钥。共享层保留已配置的地址，仅为首次使用的 Pi 写入 PC 默认 URL；已有其他 endpoint 的机器可在需要时用 `/login strata` 选 `https://pc.tail5e192.ts.net`。收到请求后验证输入、权重及聊天槽状态，串行执行「卸载当前聊天模型 → 启动 Vulkan 生图 → 退出生图子进程 → 恢复原聊天模型 → 返回 PNG」。失败和取消也尝试恢复；若恢复失败，Pi 报错并提示用 `/llm` 手动恢复。没有聊天模型时不主动加载。活动 Pi 会话不删除，但卸载会清掉 PC 的 prompt/KV 缓存，后续文本回复可能要重算。`.generate.lock` 串行化生图请求，并覆盖恢复过程；`.chat-block.lock` 从检查聊天槽前持有到生图进程退出，这期间路由拒绝新的聊天加载。若释放后其他客户端抢先加载了不同的模型，恢复时不会将它挤掉。
 
-Unsloth Qwen4 和 AtomicChat Muse 共用原来的 Qwen-Image 2.1，不是由聊天模型或 Astra 生成图片。后端使用 `stable-diffusion.cpp` Vulkan、ChatR Labs 合并版 Q5_K_M、Qwen3-VL-8B Q4_K_M 编码器及 Qwen-Image 2.1 VAE；改图可带一张 PNG/JPEG 参考图。默认 1K、35 步、CFG 5、ER-SDE/simple。PC 不在开机时加载权重。`qwen-image-models.sh` 固定了模型 revision 和 SHA-256，支持续传。模型约 12.1 GB，保存在 PC 的 `~/.local/share/pc-qwen-image/models`，不进 Git/Nix store。ChatR 合并版遵循上游 Qwen Research 许可。
+Unsloth Qwen4 和 Muse Unbound 共用原来的 Qwen-Image 2.1，不是由聊天模型或 Astra 生成图片。后端使用 `stable-diffusion.cpp` Vulkan、ChatR Labs 合并版 Q5_K_M、Qwen3-VL-8B Q4_K_M 编码器及 Qwen-Image 2.1 VAE；改图可带一张 PNG/JPEG 参考图。默认 1K、35 步、CFG 5、ER-SDE/simple。PC 不在开机时加载权重。`qwen-image-models.sh` 固定了模型 revision 和 SHA-256，支持续传。模型约 12.1 GB，保存在 PC 的 `~/.local/share/pc-qwen-image/models`，不进 Git/Nix store。ChatR 合并版遵循上游 Qwen Research 许可。
 
 2026-12-20 在 PC 隔离路由上用 Pi 1.10.0 的 `generateImages` 接口实测：分别从 AtomicChat Muse、已移出目录的 AtomicChat Nano 出发，使用同一条纸船提示词各生成一张 1024×1024 PNG。含卸载、生成和恢复用时约 232 秒、240 秒。两次都观察到生图时无聊天进程、加载被锁定；恢复后原模型以新进程继续回答，最后用 `/llm stop` 卸载。测试只替换了本机执行入口和路由地址，不代表已验收远程 SSH 或模型自主编写的 Codemode 脚本。
 

@@ -48,7 +48,7 @@ if "$trials"; then
 	manifest=${PC_GGUF_MANIFEST:-$(dirname "$0")/llama-gguf.json}
 	entries=$(jq -er 'to_entries[] | [.key, .value.repo, .value.rev, .value.file, .value.sha256, .value.projector, .value.projectorSha256] | @tsv' "$manifest")
 	while IFS=$'\t' read -r key repo rev file hash projector projection_hash; do
-		fetch "$repo" "$rev" "$projector" "$key/mmproj.gguf" "$projection_hash"
+		fetch "$repo" "$rev" "$projector" "$key/${projector##*/}" "$projection_hash"
 		if ! "$vision_only"; then
 			fetch "$repo" "$rev" "$file" "$key/${file##*/}" "$hash"
 		fi

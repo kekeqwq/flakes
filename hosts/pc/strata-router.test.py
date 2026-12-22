@@ -228,7 +228,8 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
             assert req('/props?model=' + encoded)['chat_template'] == worker.read_text()
             assert {row['id'] for row in req('/v1/models')['data']} == set(ids.values())
             for retired in ('unknown', 'AtomicChat/NemoChonk-Nano-95B-A7B', 'unsloth/NemoChonk-Nano-95B-A7B',
-                            'AtomicChat/Qwen4-35B-A3B', 'AtomicChat-Qwen4', 'qwen4-atomic'):
+                            'AtomicChat/Qwen4-35B-A3B', 'AtomicChat-Qwen4', 'qwen4-atomic',
+                            'AtomicChat/Muse-Glimmer-1.5-30B'):
                 req('/models/load', retired, expected=404)
             assert '/llm' in req('/v1/chat/completions', titan, expected=503)['error']['message']
             assert req('/health')['engine'] is None

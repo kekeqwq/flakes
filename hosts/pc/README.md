@@ -13,7 +13,7 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 
 ## PC 本地推理
 
-Pi 用 `/llm` 在 Unsloth Qwen4 和 AtomicChat Muse Glimmer 1.5 之间手动切换，用 `/llm stop` 卸载。两种引擎共用一个槽位和同一条尾网入口。参见[部署、迁移与实测](./STRATA.md)、[本地生图](./QWEN-IMAGE.md)和 [Astra 搜索](../../System/Common/PI-WEB-SEARCH.md)。
+Pi 用 `/llm` 在 Unsloth Qwen4 和 nokeepai Muse Glimmer 1.5 Unbound 之间手动切换，用 `/llm stop` 卸载。两种引擎共用一个槽位和同一条尾网入口。参见[部署、迁移与实测](./STRATA.md)、[本地生图](./QWEN-IMAGE.md)和 [Astra 搜索](../../System/Common/PI-WEB-SEARCH.md)。
 
 ## `vpc` — RX 7800 XT 交接（仅 PC）
 
