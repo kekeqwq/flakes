@@ -1,6 +1,8 @@
 # PC：Pi 本地生图
 
-在使用本仓库 `System/Common/` 的机器上，通过 flake 激活部署 Pi 扩展，无需手动安装。用 `/llm` 加载并在 `/model` 选中 PC 的任一[受管聊天模型](../../System/Common/pi-pc-models.json)后，Pi 注册 `pc-image/qwen-image-2.1` 为 image 模型，供 `codemode` 发现和调用；切回 Sol 或其他聊天模型时撤销注册。**生图**需启用 `codemode`，**读图**不需要。生图模型不在聊天模型 `/model` 列表里，不加 slash 命令，也不安装用户 CLI。正常调用将 PNG 附在当前会话，默认不另存文件。失败时不自动转给云端生图模型。
+在使用本仓库 `System/Common/` 的机器上，通过 flake 激活部署 Pi 扩展，无需手动安装。用 `/llm` 加载并选中 PC 的任一[受管聊天模型](../../System/Common/pi-pc-models.json)后，Pi 注册 `pc-image/qwen-image-2.1` 为 image 模型；切换到其他聊天模型时撤销注册。当前会话有 Pi 内置 Codemode 时，通过原生 `models.generateImages` 生图，并把 PNG 附在会话中；没启用时，扩展不会提示模型去调用它。读图不需要 Codemode，生图失败不自动改用云端。
+
+仓库不管理 `defaultTools`、`codemode.mode` 或 MCP 的 `autoEnableCodemode`。Pi 继续按原生默认值、用户设置和启动参数决定工具：已配置的 MCP 可以按 Pi 默认策略启用 Codemode，也可以用 `pi --tools +codemode` 为单次会话显式启用。旧版本曾把 `autoEnableCodemode: false` 和 `codemode.mode: "on"` 写进可变用户配置；如果这两项并非你的自主选择，请分别从 `~/.pi/agent/mcp.json` 和 `~/.pi/agent/settings.json` 删除对应字段，再重开 Pi。新版不自动覆盖难以区分来源的现有用户设置。
 
 PC 本机直接调用 `/etc/pc-qwen-image/execute`；MBA、Surface、Deck 等通过普通 tailnet SSH 调用同一后端，使用 flake 固定的 PC 公共主机密钥和各机现有的 SSH 身份，不新增端口或分发私钥。共享层保留已配置的地址，仅为首次使用的 Pi 写入 PC 默认 URL；已有其他 endpoint 的机器可在需要时用 `/login strata` 选 `https://pc.tail5e192.ts.net`。收到请求后验证输入、权重及聊天槽状态，串行执行「卸载当前聊天模型 → 启动 Vulkan 生图 → 退出生图子进程 → 恢复原聊天模型 → 返回 PNG」。失败和取消也尝试恢复；若恢复失败，Pi 报错并提示用 `/llm` 手动恢复。没有聊天模型时不主动加载。活动 Pi 会话不删除，但卸载会清掉 PC 的 prompt/KV 缓存，后续文本回复可能要重算。`.generate.lock` 串行化生图请求，并覆盖恢复过程；`.chat-block.lock` 从检查聊天槽前持有到生图进程退出，这期间路由拒绝新的聊天加载。若释放后其他客户端抢先加载了不同的模型，恢复时不会将它挤掉。
 

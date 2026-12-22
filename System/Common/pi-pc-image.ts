@@ -220,8 +220,24 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", (event, ctx) => {
     update(ctx.model);
-    if (!registered) return;
-    event.systemPromptOptions.sections["pc-image"] =
+    const { selectedTools, hiddenTools, sections } = event.systemPromptOptions;
+    // Observe Pi's loadout without overriding its settings or MCP discovery.
+    if (
+      !registered ||
+      !selectedTools.includes("codemode") ||
+      hiddenTools.includes("codemode") ||
+      !pi
+        .getAllTools()
+        .some(
+          (tool) =>
+            tool.name === "codemode" &&
+            tool.sourceInfo.path === "builtin:codemode",
+        )
+    ) {
+      delete sections["pc-image"];
+      return;
+    }
+    sections["pc-image"] =
       "When explicitly asked to create or edit an image, prefer the local Pi image model pc-image/qwen-image-2.1 via codemode models.generateImages. Attach its output with image(block). Allow up to 950 seconds (or omit the script deadline). The backend handles GPU handoff; do not run shell commands to unload or load models. If local generation fails, report the failure instead of silently sending the prompt to a cloud image model.";
   });
 }

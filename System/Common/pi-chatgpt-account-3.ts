@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 
 const nativeId = "openai-codex";
-const slots = [3, 4];
+const slots = [2, 3, 4];
 const api = "openai-codex-responses";
 const baseUrl = "https://chatgpt.com/backend-api";
 
@@ -52,7 +52,7 @@ function registerSlot(
     }
   }
 
-  // Register only the new alias. Pi retains ownership of login, storage and refresh.
+  // Register only this alias. Pi retains ownership of login, storage and refresh.
   pi.registerProvider({
     id,
     name,

@@ -117,6 +117,8 @@ in
     home.sessionPath = [ "${config.programs.pi.coding-agent.finalPackage}/bin" ];
     home.file.".local/bin/pi".source = "${config.programs.pi.coding-agent.finalPackage}/bin/pi";
     home.file.".pi/agent/extensions/chatgpt-account-3.ts".source = ./pi-chatgpt-account-3.ts;
+    home.file.".pi/agent/extensions/chatgpt-quota.ts".source = ./pi-chatgpt-quota.ts;
+    home.file.".pi/agent/extensions/compact-footer.ts".source = ./pi-compact-footer.ts;
     # home.file.".pi/agent/extensions/pi-multi-account".source = multiAccount;
     home.file.".pi/agent/extensions/input-method.ts".source = "${inputMethod}/input-method.ts";
     # The published entry point is src/index.ts; Pi supplies all runtime imports.
@@ -137,20 +139,6 @@ in
         run ${config.programs.pi.coding-agent.finalPackage}/bin/pi mcp add heptabase \
           --url https://api.heptabase.com/mcp
       fi
-      # Pi otherwise activates codemode when a default-exposure MCP server connects.
-      # Update only this global preference, keeping endpoints and authorization intact.
-      pinMcpToolDefault() (
-        [[ -f "$mcpConfig" && ! -L "$mcpConfig" ]] || exit 0
-        if ${pkgs.jq}/bin/jq -e '.autoEnableCodemode == false' "$mcpConfig" >/dev/null; then
-          exit 0
-        fi
-        umask 077
-        tmp=$(${pkgs.coreutils}/bin/mktemp "$agentDir/mcp.json.XXXXXX")
-        trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
-        ${pkgs.jq}/bin/jq '.autoEnableCodemode = false' "$mcpConfig" > "$tmp" &&
-          ${pkgs.coreutils}/bin/mv -f "$tmp" "$mcpConfig"
-      )
-      run pinMcpToolDefault
     '';
     home.file.".pi/agent/themes/catppuccin-latte.json".source =
       "${catppuccinThemes}/catppuccin-latte.json";
@@ -167,8 +155,6 @@ in
         theme = "catppuccin-latte/catppuccin-mocha";
         # Native cursor inherits Ghostty's color/shape across appearance changes.
         showHardwareCursor = true;
-        # If manually enabled, codemode must coexist with direct tools.
-        codemode.mode = "on";
         # Pi sends its own effort, even when the worker defaults to low.
         modelThinkingLevels =
           let

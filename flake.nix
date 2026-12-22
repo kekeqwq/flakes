@@ -177,6 +177,17 @@
                 ${pi}/lib/node_modules/@earendil-works/pi-coding-agent ${overrides}
               touch "$out"
             '';
+          pi-pc-image =
+            let
+              pkgs = pkgsFor.${system};
+              pi = self.checks.${system}.pi-native-theme;
+            in
+            pkgs.runCommand "pi-pc-image-check" { } ''
+              ${pkgs.lib.getExe pkgs.nodejs} ${./System/Common/pi-pc-image.test.mjs} \
+                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent \
+                ${./System/Common/pi-pc-image.ts} ${./System/Common/pi-pc-models.json}
+              touch "$out"
+            '';
           tmux-foreground = import ./tests/tmux-foreground.nix { pkgs = pkgsFor.${system}; };
           zoxide-fish = import ./tests/zoxide-fish.nix { pkgs = pkgsFor.${system}; };
           wallpaper-selection =
