@@ -43,6 +43,8 @@ let
     substituteInPlace "$out/index.ts" \
       --replace-fail 'import { getProviderKind } from "./api.ts";' \
         $'import { getProviderKind } from "./api.ts";\nimport { usesPcSearch } from "./pc-search.ts";' \
+      --replace-fail '        label: "Web Search",' \
+        $'        label: "Web Search",\n        promptSnippet: "Find current public information and authoritative sources on the web",\n        promptGuidelines: [\n            "Use web_search proactively when answering requires current public information or verifying public sources, even if the user does not explicitly name the tool. Do not use shell commands to query search engines instead. If web_search fails, report the failure rather than switching search providers.",\n        ],' \
       --replace-fail 'using the current supported provider' 'using the configured search provider' \
       --replace-fail 'if (!supportsUrlContext(model)) {' \
         $'if (model && !usesPcSearch(model) && getProviderKind(model) === "unsupported") {\n            desiredActiveTools.delete(WEB_SEARCH_TOOL);\n            if (preferredActiveTools.has(WEB_SEARCH_TOOL)) suppressedTools.add(WEB_SEARCH_TOOL);\n        }\n        if (!supportsUrlContext(model)) {'
