@@ -1,6 +1,8 @@
 # PC — 两盘 LUKS2 + ZFS 条带
 
-AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P44 Pro 2 TB。继承通用桌面和服务器配置；使用锁定 Nixpkgs 的标准 `linuxPackages_latest` 与匹配 ZFS；不用 Surface 内核、设备树、固件或 FullIO。新实例 `system.stateVersion = "27.05"`（安装所用锁定发行系列）。
+AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P44 Pro 2 TB。继承通用桌面和服务器配置；仅 PC 在 `storage.nix` 固定 Linux **7.3.9**，从指定提交和哈希取内核，由当前 Nixpkgs 构建匹配的 ZFS 等模块；不用 Surface 内核、设备树、固件或 FullIO。新实例 `system.stateVersion = "27.05"`（安装所用锁定发行系列）。
+
+7.3.10 下曾三次出现 RX 7800 XT 在 Muse 推理时掉线。回退 7.3.9 后三种负载各跑一次未复现，后续压缩因热点达到测试保护线而停止，尚不能认定内核是根因。更新 `flake.lock` 不会自动带入内核安全补丁；升级时须显式更新内核来源和版本断言，复核 ZFS、initrd 和 GPU 稳定性。
 
 | 盘                  | 分区                                                                                    |
 | ------------------- | --------------------------------------------------------------------------------------- |
