@@ -68,6 +68,21 @@ let
     url = "https://registry.npmjs.org/pi-codex-goal/-/pi-codex-goal-0.7.11.tgz";
     hash = "sha256-VLtDvSZ/xeR7pyTriilFvCos7NPh00jBRDlquqqrlKg=";
   };
+  workbuddySrc = pkgs.fetchFromGitHub {
+    owner = "lorlike";
+    repo = "pi-provider-workbuddy";
+    rev = "d1dcbef137ac74d99669d3814abe3825f1e15a5a"; # 0.2.0
+    hash = "sha256-gAqRLjc2fBA32CexRUzW8/8NvRCFA7I3jb9BPV28wRE=";
+  };
+  # Only explicit /login accounts. Pi supplies the extension's peer dependencies.
+  workbuddy = pkgs.runCommand "pi-provider-workbuddy" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+    mkdir -p "$out/src"
+    cp ${workbuddySrc}/{LICENSE,package.json} "$out/"
+    cp ${workbuddySrc}/src/*.ts "$out/src/"
+    cd "$out/src"
+    chmod u+w *.ts
+    node ${./pi-workbuddy.mjs}
+  '';
   multiAccountSrc = pkgs.fetchzip {
     url = "https://registry.npmjs.org/pi-multi-account/-/pi-multi-account-1.28.1.tgz";
     hash = "sha256-TUjGG5hi83voCw/pek2NzvD/z4zKbChl4Rbv16MDDFg=";
@@ -134,6 +149,7 @@ in
     # The published entry point is src/index.ts.
     home.file.".pi/agent/extensions/pi-web-search".source = webSearch;
     home.file.".pi/agent/extensions/pi-codex-goal".source = codexGoal;
+    home.file.".pi/agent/extensions/pi-provider-workbuddy".source = workbuddy;
     home.file.".pi/agent/prompts/create-goal.md".source = "${codexGoal}/prompts/create-goal.md";
     home.file.".pi/agent/skills/heptabase-cli".source = "${heptabaseSkills}/skills/heptabase-cli";
     # Seed the public endpoint without replacing the user's mutable MCP config.
