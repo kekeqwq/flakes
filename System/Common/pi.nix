@@ -29,7 +29,12 @@ let
   };
   webSearch = pkgs.runCommand "pi-web-search-with-pc-astra" { } ''
     cp -r ${webSearchUpstream}/src "$out"
-    chmod u+w "$out" "$out/index.ts" "$out/utils.ts"
+    chmod -R u+w "$out"
+    ${pkgs.gnupatch}/bin/patch -d "$out" -p1 --fuzz=0 < ${./pi-web-search.patch}
+    cp ${./pi-web-search-http.ts} "$out/search-http.ts"
+    # Use the same Undici dispatcher API as Pi, including in the bundled CLI.
+    mkdir "$out/node_modules"
+    ln -s ${piPackage}/lib/node_modules/undici "$out/node_modules/undici"
     cp ${./pi-pc-search.ts} "$out/pc-search.ts"
     cp ${./pi-pc-models.json} "$out/pi-pc-models.json"
     cp ${./pi-pc-legacy.json} "$out/pi-pc-legacy.json"
@@ -48,6 +53,8 @@ let
       --replace-fail 'using the current supported provider' 'using the configured search provider' \
       --replace-fail 'if (!supportsUrlContext(model)) {' \
         $'if (model && !usesPcSearch(model) && getProviderKind(model) === "unsupported") {\n            desiredActiveTools.delete(WEB_SEARCH_TOOL);\n            if (preferredActiveTools.has(WEB_SEARCH_TOOL)) suppressedTools.add(WEB_SEARCH_TOOL);\n        }\n        if (!supportsUrlContext(model)) {'
+    ${lib.getExe pkgs.nodejs} ${./pi-web-search.test.mjs} \
+      ${piPackage}/lib/node_modules/@earendil-works/pi-coding-agent "$out"
   '';
   # Shared Heptabase CLI skill, pinned to one GitHub commit for all platforms.
   # Runtime prerequisite: `heptabase` CLI >= 0.10.0 from the desktop app.
@@ -120,10 +127,11 @@ in
     home.file.".local/bin/pi".source = "${config.programs.pi.coding-agent.finalPackage}/bin/pi";
     home.file.".pi/agent/extensions/chatgpt-account-3.ts".source = ./pi-chatgpt-account-3.ts;
     home.file.".pi/agent/extensions/chatgpt-quota.ts".source = ./pi-chatgpt-quota.ts;
+    home.file.".pi/agent/extensions/astra.ts".source = ./pi-astra.ts;
     home.file.".pi/agent/extensions/compact-footer.ts".source = ./pi-compact-footer.ts;
     # home.file.".pi/agent/extensions/pi-multi-account".source = multiAccount;
     home.file.".pi/agent/extensions/input-method.ts".source = "${inputMethod}/input-method.ts";
-    # The published entry point is src/index.ts; Pi supplies all runtime imports.
+    # The published entry point is src/index.ts.
     home.file.".pi/agent/extensions/pi-web-search".source = webSearch;
     home.file.".pi/agent/extensions/pi-codex-goal".source = codexGoal;
     home.file.".pi/agent/prompts/create-goal.md".source = "${codexGoal}/prompts/create-goal.md";

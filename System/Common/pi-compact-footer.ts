@@ -35,13 +35,14 @@ export default function (pi: ExtensionAPI) {
         const available = width - visibleWidth(left) - 2;
         let right = "";
         if (model && available > 0) {
-          const modelText = `${model.id}${model.reasoning ? ` • ${pi.getThinkingLevel()}` : ""}`;
+          const speed = statuses.get("astra-speed");
+          const modelText = `${model.id}${model.reasoning ? ` • ${pi.getThinkingLevel()}` : ""}${speed ? ` • ${speed}` : ""}`;
           const full = `(${model.provider}) ${modelText}`;
           right = visibleWidth(full) <= available ? full : truncateToWidth(modelText, available);
         }
         const line = right ? left + " ".repeat(width - visibleWidth(left) - visibleWidth(right)) + right : left;
         const lines = [path, line].map((text) => theme.fg("dim", truncateToWidth(text, width)));
-        const otherStatuses = [...statuses.entries()].filter(([key]) => key !== quotaStatus)
+        const otherStatuses = [...statuses.entries()].filter(([key]) => key !== quotaStatus && key !== "astra-speed")
           .sort(([a], [b]) => a.localeCompare(b)).map(([, text]) => text.replace(/[\r\n\t]/g, " ").trim()).join(" ");
         if (otherStatuses) lines.push(truncateToWidth(otherStatuses, width));
         return lines;

@@ -136,13 +136,26 @@ new = '''	const pc = !model && await pcStartup(modelRuntime,
 	if (pc) {
 		model = pc.model;
 		if (!model) modelFallbackMessage = "No PC model ready. Use /llm to load one.";
-		else if (modelFallbackMessage && sessionModel?.modelId !== model.id)
-			modelFallbackMessage += `. Following the loaded PC model ${model.provider}/${model.id}.`;
+		else if (hasExistingSession && sessionModel && sessionModel.modelId !== model.id)
+			modelFallbackMessage = `Session used ${sessionModel.provider}/${sessionModel.modelId}. Following the loaded PC model ${model.provider}/${model.id}.`;
 		else modelFallbackMessage = undefined;
 	} else if (!model) {
 		const result = await findInitialModel({'''
 assert source.count(old) == 1, "Pi initial model fallback changed"
 path.write_text(source.replace(old, new))
+
+# Remember explicit interactive choices even before the first prompt. Do not
+# persist session restoration, CLI overrides or extension-driven worker sync.
+# Ordinary selection must not expand enabledModels as Ctrl+S can do.
+patch(src / "modes/interactive/interactive-mode.ts", [
+    ('await this.session.setModel(model, { persist: false });',
+     'await this.session.setModel(model, { persist: false });\n\t\t\t\tthis.settingsManager.setDefaultModelAndProvider(model.provider, model.id);'),
+    ('await this.session.setModel(model, { persist });',
+     'await this.session.setModel(model, { persist });\n\t\t\t\t\tif (!persist) this.settingsManager.setDefaultModelAndProvider(model.provider, model.id);'),
+    ('this.session.cycleModel(direction);', 'this.session.cycleModel(direction, { persist: true });'),
+    ('this.session.cycleThinkingLevel();', 'this.session.cycleThinkingLevel({ persist: true });'),
+    ('this.session.setThinkingLevel(level, { persist });', 'this.session.setThinkingLevel(level, { persist: true });'),
+])
 
 # Keep native manual/automatic compaction, authorization and checkpointing.
 # Scope the lower effort and token budget to one summary request, not the

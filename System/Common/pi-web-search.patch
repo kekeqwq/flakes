@@ -1,0 +1,135 @@
+diff --git a/api.ts b/api.ts
+index c872fbc..11d7271 100644
+--- a/api.ts
++++ b/api.ts
+@@ -20,3 +20,4 @@ export async function callApiStream(
+     thinkingLevel?: ModelThinkingLevel,
+-    urls?: string[]
++    urls?: string[],
++    fetch = globalThis.fetch
+ ): Promise<StreamResult> {
+@@ -24,3 +25,3 @@ export async function callApiStream(
+     if (kind === "google") {
+-        return callGoogleStream(ctx, model, body, onUpdate, signal);
++        return callGoogleStream(ctx, model, body, onUpdate, signal, fetch);
+     }
+@@ -35,3 +36,3 @@ export async function callApiStream(
+     if (kind === "ollama") {
+-        return callOllamaSearch(ctx, model, prompt, urls, onUpdate, signal);
++        return callOllamaSearch(ctx, model, prompt, urls, onUpdate, signal, fetch);
+     }
+@@ -39,6 +40,6 @@ export async function callApiStream(
+     if (kind === "openai" || kind === "xai") {
+-        return callOpenAIStream(ctx, model, prompt, onUpdate, signal, thinkingLevel);
++        return callOpenAIStream(ctx, model, prompt, onUpdate, signal, thinkingLevel, fetch);
+     }
+     if (kind === "anthropic" || kind === "deepseek") {
+-        return callAnthropicStream(ctx, model, prompt, onUpdate, signal);
++        return callAnthropicStream(ctx, model, prompt, onUpdate, signal, fetch);
+     }
+diff --git a/index.ts b/index.ts
+index 111ad33..9a44bd7 100644
+--- a/index.ts
++++ b/index.ts
+@@ -90,3 +90,3 @@ export default function (pi: ExtensionAPI) {
+             const isError = Boolean(result.details?.error);
+-            if (!expanded && !isError) return new Text("", 0, 0);
++            if (!expanded && !isError && !result.details?.retry) return new Text("", 0, 0);
+
+diff --git a/providers/anthropic.ts b/providers/anthropic.ts
+index 4104438..f1c1c6b 100644
+--- a/providers/anthropic.ts
++++ b/providers/anthropic.ts
+@@ -37,3 +37,4 @@ export async function callAnthropicStream(
+     onUpdate?: AgentToolUpdateCallback,
+-    signal?: AbortSignal
++    signal?: AbortSignal,
++    fetch = globalThis.fetch
+ ): Promise<StreamResult> {
+diff --git a/providers/google.ts b/providers/google.ts
+index c802975..2ffe32a 100644
+--- a/providers/google.ts
++++ b/providers/google.ts
+@@ -93,3 +93,4 @@ export async function callGoogleStream(
+     onUpdate?: AgentToolUpdateCallback,
+-    signal?: AbortSignal
++    signal?: AbortSignal,
++    fetch = globalThis.fetch
+ ): Promise<StreamResult> {
+diff --git a/providers/ollama.ts b/providers/ollama.ts
+index beabcec..679015e 100644
+--- a/providers/ollama.ts
++++ b/providers/ollama.ts
+@@ -43,2 +43,3 @@ async function ollamaPost<T>(
+     signal?: AbortSignal,
++    fetch = globalThis.fetch,
+ ): Promise<T> {
+@@ -131,2 +132,3 @@ export async function callOllamaSearch(
+     signal?: AbortSignal,
++    fetch = globalThis.fetch,
+ ): Promise<StreamResult> {
+@@ -145,2 +147,3 @@ export async function callOllamaSearch(
+         signal,
++        fetch,
+     );
+diff --git a/providers/openai.ts b/providers/openai.ts
+index 2f1eeb5..f883981 100644
+--- a/providers/openai.ts
++++ b/providers/openai.ts
+@@ -107,3 +107,4 @@ export async function callOpenAIStream(
+     signal?: AbortSignal,
+-    thinkingLevel?: ModelThinkingLevel
++    thinkingLevel?: ModelThinkingLevel,
++    fetch = globalThis.fetch
+ ): Promise<StreamResult> {
+@@ -264,2 +265,3 @@ export async function callOpenAIStream(
+
++    let completed = false;
+     await readSseEvents(response, signal, ({ data: event }) => {
+@@ -279,5 +281,6 @@ export async function callOpenAIStream(
+         } else if (event.type === "response.incomplete" || event.response?.status === "incomplete") {
++            if (isCodex) throw new Error("OpenAI returned an incomplete search response");
+             collectFromResponse(event.response);
+-            if (isCodex) return true;
+         } else if (event.type === "response.completed" || event.type === "response.done") {
++            completed = true;
+             collectFromResponse(event.response);
+@@ -298,2 +301,7 @@ export async function callOpenAIStream(
+
++    // Codex ends a successful stream with a terminal event, not just HTTP EOF.
++    if (isCodex && !completed) {
++        throw Object.assign(new Error("Search stream ended before completion"), { code: "ERR_STREAM_PREMATURE_CLOSE" });
++    }
++
+     const cited = isGrok
+diff --git a/web_search.ts b/web_search.ts
+index 5a736ac..e8d1f99 100644
+--- a/web_search.ts
++++ b/web_search.ts
+@@ -4,2 +4,3 @@ import { Type, type Static } from "typebox";
+ import { callApiStream, getConfig } from "./api.ts";
++import { withSearchRetries } from "./search-http.ts";
+ import { formatWebSearchResult } from "./format.ts";
+@@ -25,3 +26,3 @@ export async function webSearch(
+     const model = await getWebSearchModel(ctx);
+-    if (!model) return missingWebSearchConfigResult(ctx);
++    if (!model) return { ...missingWebSearchConfigResult(ctx), isError: true };
+
+@@ -58,6 +59,8 @@ export async function webSearch(
+
+-        const result = await callApiStream(ctx, model, {
+-            contents: [{ role: "user", parts: [{ text: prompt }] }],
+-            ...(tools ? { tools } : {})
+-        }, onUpdate, signal, thinkingLevel, params.urls);
++        const result = await withSearchRetries(signal, onUpdate, (fetch) =>
++            callApiStream(ctx, model, {
++                contents: [{ role: "user", parts: [{ text: prompt }] }],
++                ...(tools ? { tools } : {})
++            }, onUpdate, signal, thinkingLevel, params.urls, fetch)
++        );
+
+@@ -65,3 +68,3 @@ export async function webSearch(
+     } catch (e: any) {
+-        return errorResult(e);
++        return { ...errorResult(signal.aborted ? new Error("Search cancelled") : e), isError: true };
+     }

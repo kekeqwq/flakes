@@ -164,6 +164,27 @@
             pi = self.checks.${system}.pi-native-theme;
             themes = self.checks.${system}.pi-catppuccin;
           };
+          pi-astra =
+            let
+              pkgs = pkgsFor.${system};
+              pi = self.checks.${system}.pi-native-theme;
+            in
+            pkgs.runCommand "pi-astra-check" { } ''
+              ${lib.getExe pkgs.nodejs} ${./System/Common/pi-astra.test.mjs} \
+                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent \
+                ${./System/Common/pi-astra.ts} ${./System/Common/pi-compact-footer.ts}
+              touch "$out"
+            '';
+          pi-last-model =
+            let
+              pkgs = pkgsFor.${system};
+              pi = self.checks.${system}.pi-native-theme;
+            in
+            pkgs.runCommand "pi-last-model-check" { } ''
+              ${lib.getExe pkgs.nodejs} ${./System/Common/pi-last-model.test.mjs} \
+                ${pi}/lib/node_modules/@earendil-works/pi-coding-agent
+              touch "$out"
+            '';
           pi-strata-compaction =
             let
               pkgs = pkgsFor.${system};
