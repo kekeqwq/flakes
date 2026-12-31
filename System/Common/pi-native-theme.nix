@@ -5,6 +5,7 @@ let
     postPatch = (old.postPatch or "") + ''
       ${pkgs.python3}/bin/python3 ${./pi-native-theme-patch.py} .
       ${pkgs.python3}/bin/python3 ${./pi-astra-patch.py}
+      ${pkgs.gnupatch}/bin/patch -d packages/coding-agent/src/core -p1 --fuzz=0 < ${./pi-compaction.patch}
       cp ${./pi-strata-sync.ts} packages/coding-agent/src/extensions/llama/pc-sync.ts
       ${pkgs.python3}/bin/python3 ${./pi-strata-stop-patch.py} . ${./pi-pc-models.json}
     '';

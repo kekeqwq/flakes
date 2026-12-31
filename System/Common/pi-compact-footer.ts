@@ -9,7 +9,12 @@ const quotaStatus = "chatgpt-quota-inline";
 function footerPath(cwd: string) {
   const fromHome = relative(homedir(), cwd);
   if (!fromHome) return "~";
-  if (fromHome === ".." || fromHome.startsWith(`..${sep}`) || isAbsolute(fromHome)) return cwd;
+  if (
+    fromHome === ".." ||
+    fromHome.startsWith(`..${sep}`) ||
+    isAbsolute(fromHome)
+  )
+    return cwd;
   return `~${sep}${fromHome}`;
 }
 
@@ -27,8 +32,16 @@ export default function (pi: ExtensionAPI) {
         const path = `${cwd}${branch ? ` (${branch})` : ""}${session ? ` • ${session}` : ""}`;
         const usage = ctx.getContextUsage();
         const size = usage?.contextWindow ?? model?.contextWindow;
-        const capacity = size === undefined ? "—" : size >= 1000 ? `${Math.round(size / 1000)}k` : String(size);
-        const used = usage?.percent === null ? "?" : `${(usage?.percent ?? 0).toFixed(1)}%`;
+        const capacity =
+          size === undefined
+            ? "—"
+            : size >= 1000
+              ? `${Math.round(size / 1000)}k`
+              : String(size);
+        const used =
+          usage?.percent === null
+            ? "?"
+            : `${(usage?.percent ?? 0).toFixed(1)}%`;
         const statuses = data.getExtensionStatuses();
         const quota = statuses.get(quotaStatus);
         const left = `${quota ? `${quota} · ` : ""}${used}/${capacity}`;
@@ -38,12 +51,24 @@ export default function (pi: ExtensionAPI) {
           const speed = statuses.get("astra-speed");
           const modelText = `${model.id}${model.reasoning ? ` • ${pi.getThinkingLevel()}` : ""}${speed ? ` • ${speed}` : ""}`;
           const full = `(${model.provider}) ${modelText}`;
-          right = visibleWidth(full) <= available ? full : truncateToWidth(modelText, available);
+          right =
+            visibleWidth(full) <= available
+              ? full
+              : truncateToWidth(modelText, available);
         }
-        const line = right ? left + " ".repeat(width - visibleWidth(left) - visibleWidth(right)) + right : left;
-        const lines = [path, line].map((text) => theme.fg("dim", truncateToWidth(text, width)));
-        const otherStatuses = [...statuses.entries()].filter(([key]) => key !== quotaStatus && key !== "astra-speed")
-          .sort(([a], [b]) => a.localeCompare(b)).map(([, text]) => text.replace(/[\r\n\t]/g, " ").trim()).join(" ");
+        const line = right
+          ? left +
+            " ".repeat(width - visibleWidth(left) - visibleWidth(right)) +
+            right
+          : left;
+        const lines = [path, line].map((text) =>
+          theme.fg("dim", truncateToWidth(text, width)),
+        );
+        const otherStatuses = [...statuses.entries()]
+          .filter(([key]) => key !== quotaStatus && key !== "astra-speed")
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, text]) => text.replace(/[\r\n\t]/g, " ").trim())
+          .join(" ");
         if (otherStatuses) lines.push(truncateToWidth(otherStatuses, width));
         return lines;
       },

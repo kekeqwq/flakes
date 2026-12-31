@@ -48,10 +48,10 @@ Pi 用 `/llm` 在 Unsloth Qwen4 和 nokeepai Muse Glimmer 1.5 Unbound 之间手�
 
 临时启用 `my.pc.gpuHandoff.bootTests.enable = true;` 可添加两个 **非默认**的 systemd-boot 选项；它们基于原配置，内核、固件、ZFS 和磁盘解锁策略不变。只选一项，不叠加：
 
-| 启动项 | 唯一实验参数 | 核对与代价 |
-|---|---|---|
-| `pc-gpu-runpm-off` | `amdgpu.runpm=0` | `/sys/module/amdgpu/parameters/runpm` 应是 `0`。仅做短时对照：日志的 DMCUB 错误紧跟在 runtime resume 之后，但不证明因果。可能增加空闲功耗，不作为 24 小时运行的配置。 |
-| `pc-gpu-no-fbdev` | `drm_client_lib.active=` | `/sys/module/drm_client_lib/parameters/active` 应为空。不创建内核 DRM fbdev 客户端，隔离本次 `rmfb` 路径，但不保证能避免 AMD 显示卡死；可能影响 Plymouth、VT 或开机解锁画面。只在有默认启动项和本地恢复手段时测。 |
+| 启动项             | 唯一实验参数             | 核对与代价                                                                                                                                                                                                        |
+| ------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pc-gpu-runpm-off` | `amdgpu.runpm=0`         | `/sys/module/amdgpu/parameters/runpm` 应是 `0`。仅做短时对照：日志的 DMCUB 错误紧跟在 runtime resume 之后，但不证明因果。可能增加空闲功耗，不作为 24 小时运行的配置。                                             |
+| `pc-gpu-no-fbdev`  | `drm_client_lib.active=` | `/sys/module/drm_client_lib/parameters/active` 应为空。不创建内核 DRM fbdev 客户端，隔离本次 `rmfb` 路径，但不保证能避免 AMD 显示卡死；可能影响 Plymouth、VT 或开机解锁画面。只在有默认启动项和本地恢复手段时测。 |
 
 常用启动项保留 AMD runtime PM 的 `auto`；先完成不开虚拟 HDMI 的基线，再决定是否临时使用 `pc-gpu-runpm-off` 对照。即使该对照不复现，也不把它直接作为常驻修复：优先使用常驻硬件欺骗器，或进一步查找只针对显示激活路径的驱动/固件修复。对照结束回默认项；检查 GPU 的 `power/runtime_status` 能否在真正空闲时进入 `suspended`，不把 `auto` 设置等同于已测到省电。
 

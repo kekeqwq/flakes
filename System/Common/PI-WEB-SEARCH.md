@@ -2,6 +2,7 @@
 
 - `/llm` 中的两款 [PC 模型](./pi-pc-models.json)（Unsloth Qwen4、Muse Unbound）都注册 `web_search`，由 `openai-codex/gpt-6.3-astra` 单独执行搜索，不切换聊天模型、不发送会话历史。使用 Pi 为 Astra 解析的登录；未配置或请求失败则报错，不切换服务。
 - 支持原生搜索的模型保留原来的 `web_search` 路由、登录和 `web-search.json` 配置。其他模型不提供搜索工具。
+- `web_search` 独立构造请求，不经过 Pi 的聊天序列化器。按实际搜索模型选择可用档位后，Codex Astra 与聊天使用同样的协议映射：`persistent` → `disabled`，`ultra` → `xhigh`。不要把界面档位名直接发给服务端，否则会返回 HTTP 400。搜索不启动独立复核。
 - 工具可用时，通过 Pi 原生工具提示让模型在需要查证公开来源或获取最新信息时主动使用 `web_search`，不要求用户点名；搜索失败应报告，不用 shell 换搜索引擎。提示随工具可见性生效，不强制启用 Codemode、`tool_search` 或用户排除的工具。
 - 不部署 `pi-web-access`，不读取 Chrome Cookie，不自动回退到 Gemini Web 或 DuckDuckGo。只有显式选择支持原生 Gemini 搜索的模型时，才使用其原有的提供方。
 

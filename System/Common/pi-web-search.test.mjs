@@ -158,6 +158,34 @@ try {
     ]);
   }
 
+  // web_search serializes its own Codex body, bypassing Pi's chat serializer.
+  const codex = {
+    ...astra,
+    baseUrl: "https://chatgpt.com/backend-api",
+    reasoning: true,
+    thinkingLevelMap: { minimal: "low", xhigh: "xhigh", max: "max" },
+  };
+  for (const provider of [
+    astra.provider,
+    ...[2, 3, 4].map((slot) => `openai-codex-account-${slot}`),
+  ]) {
+    for (const [level, effort] of [
+      ["persistent", "disabled"],
+      ["ultra", "xhigh"],
+      ["max", "max"],
+      ["minimal", "low"],
+    ]) {
+      runtime.getThinkingLevel = () => level;
+      const { result } = await run([success], { ...codex, provider });
+      assert.equal(result.content[0].text, "complete");
+      assert.equal(JSON.parse(requests[0].body).reasoning.effort, effort);
+    }
+  }
+  runtime.getThinkingLevel = () => "persistent";
+  await run([success], { ...codex, id: "other" });
+  assert.equal(JSON.parse(requests[0].body).reasoning.effort, "max");
+  runtime.getThinkingLevel = () => "low";
+
   const exhausted = await run(Array(4).fill(broken));
   assert.equal(requests.length, 4);
   assert.deepEqual(waits, [1000, 2000, 4000]);

@@ -174,13 +174,10 @@ block = block.replace(old, f'''\t\tconst muse = request.model.provider === "stra
 \t\t\tmaxTokens: Math.min(request.model.maxTokens, 16384),
 \t\t\tsamplingParams: {{ ...request.model.samplingParams, reasoning_budget_tokens: 2048 }},
 \t\t}} : request.model;
-\t\tconst result = await compact(
+\t\treturn compact(
 \t\t\tpreparation,
 \t\t\tsummaryModel,''')
 old = '\t\t\trequest.thinkingLevel,'
 assert block.count(old) == 1, "Pi compaction thinking request changed"
 block = block.replace(old, '\t\t\tmuse ? "low" : request.thinkingLevel,')
-old = '\t\t);\n\t}'
-assert block.count(old) == 1, "Pi compaction result changed"
-block = block.replace(old, '\t\t);\n\t\tif (muse && !result.summary.trim()) throw new Error("Muse compaction returned an empty summary");\n\t\treturn result;\n\t}')
 path.write_text(source[:start] + block + source[end:])
