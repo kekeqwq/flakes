@@ -18,12 +18,12 @@ self: super: {
 
   emacs-head = super.emacs.overrideAttrs (old: {
     pname = "emacs-head";
-    version = "2026-11-18";
+    version = "2026-12-31";
     src = super.fetchFromGitHub {
       owner = "emacs-mirror";
       repo = "emacs";
-      rev = "dcdd799a863fc8c261e0628dede6da6dc64429d2";
-      hash = "sha256-l8BMsBBTZdef3T2oKSbzupF9kDcA2hhKnhSzzLJafg0=";
+      rev = "1bf7f71b58e550488d71482040bd3a897d0dd46e";
+      hash = "sha256-iSX0MhYaMNVnLxB15z3P0AFiAMdww6rAkJVbWmwc/2E=";
     };
     # Skip release security backports, but retain the platform-specific Nix
     # toolchain paths on both Linux and Darwin for downstream .eln builds.
