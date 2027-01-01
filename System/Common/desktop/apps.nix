@@ -39,13 +39,32 @@ in
       force = true;
       text = ''
         nerd_font = true
+        move_mode = "picker"
+        show_help_bar = true
+        quota_bar_style = "bar"
         cli_nerd_font = true
+        border_style = "rounded"
+        color_scheme = "vibrant"
+        show_preview = true
+        columns = 2
+        column_min_width = 28
+        inline_thumbnails = false
+        inline_thumbnail_size = "tiny"
+        thumbnail_placeholders = true
+        folder_stats = false
+        cli_folder_stats = false
+        lazy_preview = true
+        preview_max_size = 65536
+        thumbnail_mode = "auto"
+        thumbnail_size = "medium"
+        sort_field = "name"
+        sort_reverse = false
+        playback_quality = "original"
+        download_jobs = 1
+        update_check = "notify"
         sort_field = "created"
         sort_reverse = false
         player = "mpv"
-        show_preview = true
-        lazy_preview = true
-        thumbnail_mode = "auto"
       '';
     };
     # JetBrains must be closed when editing its writable application settings.
