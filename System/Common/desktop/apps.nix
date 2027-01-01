@@ -57,8 +57,6 @@ in
         preview_max_size = 65536
         thumbnail_mode = "auto"
         thumbnail_size = "medium"
-        sort_field = "name"
-        sort_reverse = false
         playback_quality = "original"
         download_jobs = 1
         update_check = "notify"
