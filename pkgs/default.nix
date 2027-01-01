@@ -1,5 +1,6 @@
 self: super: {
   eca = super.callPackage ./eca { };
+  learnharness = super.callPackage ./learnharness { };
   xrock = super.callPackage ./xrock { };
   keke-waybar-panel = super.callPackage ./keke-waybar-panel { };
   swaylock-security-key = super.callPackage ./swaylock-security-key { };

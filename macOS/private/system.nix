@@ -261,6 +261,9 @@ in
     # keke is not a nix-darwin-created user, so users.users.shell is not applied.
     dscl . -create /Users/${config.myuser.name} UserShell /run/current-system/sw/bin/fish
   '';
+  # Home Manager copies the bundle into ~/Applications/Home Manager Apps.
+  myuser.hm.home.packages = [ pkgs.learnharness ];
+
   environment.systemPackages = with pkgs; [
     kikieye
     kikinavmap

@@ -132,6 +132,7 @@
         modules = [ ./hosts/surface ];
       };
       darwinConfigurations.mba = mkDarwin { modules = [ ./hosts/mba ]; };
+      packages.aarch64-darwin.learnharness = pkgsFor.aarch64-darwin.callPackage ./pkgs/learnharness { };
 
       packages.aarch64-linux.steam-proton-arm64-build =
         pkgsFor.aarch64-linux.callPackage ./pkgs/steam-proton-arm64
