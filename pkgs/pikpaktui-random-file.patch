@@ -1,0 +1,154 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index dc829e3..21cdd37 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2089,6 +2089,7 @@ dependencies = [
+  "hmac",
+  "image",
+  "md-5",
++ "rand 0.9.2",
+  "ratatui",
+  "ratatui-image",
+  "reqwest",
+diff --git a/Cargo.toml b/Cargo.toml
+index 27e95c5..996a708 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -27,6 +27,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
+ tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+ console = "0.16"
+ crossterm = "0.29"
++rand = "0.9"
+ ratatui = "0.30.0"
+ dirs = "6"
+ serde = { version = "1", features = ["derive"] }
+diff --git a/src/tui/behavior_tests.rs b/src/tui/behavior_tests.rs
+index 35fa167..6a3f231 100644
+--- a/src/tui/behavior_tests.rs
++++ b/src/tui/behavior_tests.rs
+@@ -420,6 +420,65 @@ fn fill_cart(app: &mut App, ids: &[&str]) {
+     app.cart_mutation_in_flight = true;
+ }
+
++#[test]
++fn random_jump_stays_in_the_listing_and_updates_preview() {
++    let mut app = app();
++    app.input = InputMode::Normal;
++    app.config.show_preview = true;
++    app.entries = (1..=1000).map(|n| entry(&format!("{n}.mp4"))).collect();
++    for _ in 0..100 {
++        let previous = app.selected;
++        app.handle_key(KeyCode::Char('g'), KeyModifiers::NONE)
++            .unwrap();
++        assert_ne!(app.selected, previous);
++        let selected = app.current_entry().unwrap();
++        assert_eq!(app.preview_target_id.as_ref(), Some(&selected.id));
++        assert!(matches!(app.input, InputMode::Normal));
++    }
++}
++
++#[test]
++fn random_jump_skips_folders_and_handles_zero_or_one_file() {
++    let mut app = app();
++    app.input = InputMode::Normal;
++    let jump = |app: &mut App| {
++        app.handle_key(KeyCode::Char('g'), KeyModifiers::NONE)
++            .unwrap()
++    };
++    jump(&mut app);
++    assert_eq!(app.selected, 0);
++
++    app.entries = (1..=1000)
++        .map(|n| Entry {
++            kind: EntryKind::Folder,
++            ..entry(&n.to_string())
++        })
++        .collect();
++    jump(&mut app);
++    assert_eq!(app.selected, 0);
++    app.entries[443] = entry("444.mp4");
++    jump(&mut app);
++    assert_eq!(app.selected, 443);
++    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
++    terminal.draw(|frame| app.draw(frame)).unwrap();
++    assert!(app.browser.hits.borrow().iter().any(|pane| {
++        pane.kind == browser::PaneKind::Active && pane.rows.iter().any(|row| row.index == 443)
++    }));
++    jump(&mut app);
++    assert_eq!(app.selected, 443);
++
++    app.entries[999] = entry("1000.mp4");
++    jump(&mut app);
++    assert_eq!(app.selected, 999);
++    jump(&mut app);
++    assert_eq!(app.selected, 443);
++    app.handle_key(KeyCode::Home, KeyModifiers::NONE).unwrap();
++    assert_eq!(app.selected, 0);
++    app.handle_key(KeyCode::Char('G'), KeyModifiers::NONE)
++        .unwrap();
++    assert_eq!(app.selected, 999);
++}
++
+ #[test]
+ fn ordinary_key_during_loading_does_not_dismiss_view_or_lose_request() {
+     let mut app = app();
+diff --git a/src/tui/draw.rs b/src/tui/draw.rs
+index b170e90..68b2881 100644
+--- a/src/tui/draw.rs
++++ b/src/tui/draw.rs
+@@ -1616,6 +1616,7 @@ impl App {
+                     ("↑↓", "move"),
+                     ("↵", "open"),
+                     ("←", "back"),
++                    ("g", "random file"),
+                     ("h", "help"),
+                     ("q", "quit"),
+                     ("/", "search"),
+@@ -2885,7 +2886,8 @@ impl App {
+                 let mut nav: Vec<(&str, &str)> = vec![
+                     ("j / \u{2193}", "Move down"),
+                     ("k / \u{2191}", "Move up"),
+-                    ("g / Home", "Jump to top"),
++                    ("g", "Random file"),
++                    ("Home", "Jump to top"),
+                     ("G / End", "Jump to bottom"),
+                     ("PgDn/Up", "Page scroll"),
+                     ("Enter", "Open / Play"),
+@@ -2951,7 +2953,7 @@ impl App {
+         };
+
+         // Measure the widest key so no key overflows its column: `{:<w$}`
+-        // pads but never truncates, so one long key ("g / Home") would shift
++        // pads but never truncates, so one long key ("G / End") would shift
+         // the whole row and break vertical alignment.
+         let key_w: usize = sections
+             .iter()
+diff --git a/src/tui/handler.rs b/src/tui/handler.rs
+index 1f0aae7..4b469b2 100644
+--- a/src/tui/handler.rs
++++ b/src/tui/handler.rs
+@@ -1,5 +1,6 @@
+ use anyhow::Result;
+ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
++use rand::seq::IteratorRandom;
+ use std::path::PathBuf;
+ use std::sync::Arc;
+ use std::sync::atomic::{AtomicBool, Ordering};
+@@ -775,9 +776,14 @@ impl App {
+                     self.on_cursor_move();
+                 }
+             }
+-            KeyCode::Char('g') if !modifiers.contains(KeyModifiers::CONTROL) => {
+-                if !self.entries.is_empty() {
+-                    self.selected = 0;
++            KeyCode::Char('g') if modifiers.is_empty() => {
++                let candidates = self
++                    .entries
++                    .iter()
++                    .enumerate()
++                    .filter(|(i, entry)| *i != self.selected && entry.kind == EntryKind::File);
++                if let Some((index, _)) = candidates.choose(&mut rand::rng()) {
++                    self.selected = index;
+                     self.on_cursor_move();
+                 }
+             }

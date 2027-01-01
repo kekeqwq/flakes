@@ -5,6 +5,30 @@ self: super: {
   swaylock-security-key = super.callPackage ./swaylock-security-key { };
   opensctoken-pin-never = super.callPackage ./opensctoken-pin-never { };
 
+  pikpaktui = super.pikpaktui.overrideAttrs (
+    final: old: {
+      version = "0.0.72";
+      src = super.fetchFromGitHub {
+        owner = "Bengerthelorf";
+        repo = "pikpaktui";
+        rev = "c0bd6357fef306ef2c4c5a67c7e06dfff3f67033";
+        hash = "sha256-fa7pLT77Gq0CV8/Xm4Qb8v7Bo/N3cG0bo9ahSPhoD14=";
+      };
+      patches = (old.patches or [ ]) ++ [ ./pikpaktui-random-file.patch ];
+      # The patch promotes the already locked rand crate to a direct dependency.
+      cargoHash = "sha256-bg2hePv1GexBx7TkpQ2/7/krhEwfM1Qqhl83GPEYiAU=";
+      cargoDeps = super.rustPlatform.fetchCargoVendor {
+        inherit (final)
+          pname
+          version
+          src
+          patches
+          ;
+        hash = final.cargoHash;
+      };
+    }
+  );
+
   # The 2.11.3 AppImage's crypto libraries need this in their FHS closure.
   snipaste = super.snipaste.override {
     appimageTools = super.appimageTools // {
