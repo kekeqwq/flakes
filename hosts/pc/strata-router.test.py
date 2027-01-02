@@ -133,18 +133,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 p = argparse.ArgumentParser()
 p.add_argument('--port', type=int)
 p.add_argument('--config')
-p.add_argument('--alias')
-p.add_argument('--model')
 p.add_argument('--host')
-p.add_argument('-c')
-p.add_argument('-np')
+p.add_argument('--engine')
 a, flags = p.parse_known_args()
-assert a.host == '127.0.0.1' and '--offline' in flags
-if a.alias:
-    assert a.c == '219000' and a.np == '1' and '--no-ui' in flags and '--jinja' in flags
-    assert '--slots' in flags and '--no-context-shift' in flags
-impl = Path(a.config or a.model)
-name = a.alias or json.loads(impl.read_text())['model_name']
+assert a.host == '127.0.0.1' and a.engine == 'strata'
+assert flags == ['--offline', '--no-api-key', '--strict-model']
+impl = Path(a.config)
+assert (Path(__file__).stem == 'glimmer') == (impl.stem == 'muse')
+name = json.loads(impl.read_text())['model_name']
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/slots':
@@ -152,8 +148,9 @@ class H(BaseHTTPRequestHandler):
         elif self.path == '/props':
             body = {'modalities': {'vision': not impl.with_suffix('.blind').exists()}, 'total_slots': 1,
                     'default_generation_settings': {'n_ctx': 219136}, 'model_path': 'private',
-                    'chat_template': 'template ' + name,
-                    'chat_template_caps': {'reasoning_effort_levels': ['low', 'high']}}
+                    'model_alias': name, 'chat_template': 'reasoning_effort ' + name,
+                    'chat_template_caps': {'supports_tools': True,
+                                           'supports_tool_calls': not impl.with_suffix('.no-tools').exists()}}
             impl.with_suffix('.probe').touch()
         else:
             body = {'data': [{'id': name}]}
@@ -166,7 +163,8 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b'data: [DONE]\\n\\n')
 HTTPServer(('127.0.0.1',a.port),H).serve_forever()
 ''')
-    worker.chmod(0o700)
+    glimmer = root / 'glimmer.py'
+    glimmer.write_text(worker.read_text())
     config = root / 'router.json'
     gate = root / 'gpu-blocked'
     image_lock = root / 'chat-block.lock'
@@ -180,14 +178,18 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
     file = root / 'titan.json'
     file.write_text(json.dumps({'model_name': titan}))
     gguf = root / 'muse.gguf'
+    muse_file = root / 'muse.json'
+    muse_file.write_text(json.dumps({'model_name': muse}))
+    levels = ['low', 'medium', 'high', 'xhigh']
     models = {
         # Force the low-memory path on any test host. Only that worker file
         # exists, so both the initial HTTP load and the reload must select it.
         titan: {'file': str(root / 'unused.json'), 'template': str(worker), 'required': [str(worker)],
                 'low_memory': {'below_gib': 2**40, 'file': str(file)}, 'recover_failed_commands': True},
-        muse: {'backend': 'llama.cpp', 'required': [str(gguf)], 'args': ['--model', str(gguf)]},
+        muse: {'server': str(glimmer), 'required': [str(gguf)], 'file': str(muse_file),
+               'reasoning_effort_levels': levels},
     }
-    config.write_text(json.dumps(dict(port=route, worker_port=upstream, server=str(worker), llama=str(worker),
+    config.write_text(json.dumps(dict(port=route, worker_port=upstream, server=str(worker),
                                      python=sys.executable, context=219000, models=models,
                                      gpu_handoff_gate=str(gate), image_job_lock=str(image_lock))))
 
@@ -229,7 +231,7 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
             assert {row['id'] for row in req('/v1/models')['data']} == set(ids.values())
             for retired in ('unknown', 'AtomicChat/NemoChonk-Nano-95B-A7B', 'unsloth/NemoChonk-Nano-95B-A7B',
                             'AtomicChat/Qwen4-35B-A3B', 'AtomicChat-Qwen4', 'qwen4-atomic',
-                            'AtomicChat/Muse-Glimmer-1.5-30B'):
+                            'AtomicChat/Muse-Glimmer-1.5-30B', 'nokeepai/Muse-Glimmer-1.5-30B-Unbound'):
                 req('/models/load', retired, expected=404)
             assert '/llm' in req('/v1/chat/completions', titan, expected=503)['error']['message']
             assert req('/health')['engine'] is None
@@ -292,12 +294,22 @@ HTTPServer(('127.0.0.1',a.port),H).serve_forever()
                     raise AssertionError('missing capability probe')
                 assert req('/slots') == [] and 'chat_template' not in req(props)
                 req('/v1/chat/completions', muse, expected=503)
+                no_tools = root / 'muse.no-tools'
+                no_tools.touch()
                 blind.unlink()
+                (root / 'muse.probe').unlink()
+                for _ in range(100):
+                    if (root / 'muse.probe').exists():
+                        break
+                    time.sleep(.04)
+                assert (root / 'muse.probe').exists() and req('/slots') == []
+                no_tools.unlink()
                 wait_status(muse, 'loaded')
-                assert req('/health')['engine'] == 'llama.cpp-vulkan'
+                assert req('/health')['engine'] == 'strata-hip'
                 info = req(props)
-                assert info['chat_template'] == 'template ' + muse and 'model_path' not in info
-                assert info['chat_template_caps']['reasoning_effort_levels'] == ['low', 'high']
+                assert info['chat_template'] == 'reasoning_effort ' + muse and 'model_path' not in info
+                assert info['chat_template_caps']['reasoning_effort_levels'] == levels
+                assert info['chat_template_caps']['supports_tool_calls'] is True
                 req('/models/load', titan, expected=409)
                 for part in [{'type': 'image_url', 'image_url': {'url': 'https://example.org/test.png'}},
                              {'type': 'image', 'source': {'type': 'url'}}, {'type': 'video_url'}]:

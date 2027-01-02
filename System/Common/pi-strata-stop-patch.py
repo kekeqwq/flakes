@@ -46,6 +46,9 @@ patch(router / "ui.ts", [
      'const pc = isPcRouter(serverUrl);\n\t\tconst sorted = classifyLlamaModels(models)'),
     ('{ value: DOWNLOAD_VALUE, label: "Download model…", description: "Hugging Face owner/repository[:quant]" },',
      '...(pc ? [] : [{ value: DOWNLOAD_VALUE, label: "Download model…", description: "Hugging Face owner/repository[:quant]" }]),'),
+    # Leave enough space for the full HauhauCS ID on wide terminals. The
+    # SelectList still clamps the column to the actual terminal width.
+    ('maxPrimaryColumnWidth: 56', 'maxPrimaryColumnWidth: pc ? 68 : 56'),
     ('"llama.cpp models", [new Text', '"LLM models", [new Text'),
     ('"llama.cpp models",', 'pc ? "PC · LLM" : "LLM models",'),
     ('"load/unload/download"', 'pc ? "load/unload" : "load/unload/download"'),

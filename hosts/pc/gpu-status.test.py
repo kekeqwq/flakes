@@ -124,7 +124,7 @@ class Inventory(unittest.TestCase):
             status["MODELS"],
             {
                 "unsloth/Qwen4-35B-A3B",
-                "nokeepai/Muse-Glimmer-1.5-30B-Unbound",
+                "HauhauCS/Muse-Glimmer-1.5-30B-Uncensored-HauhauCS-Aggressive",
             },
         )
         self.assertEqual(self.chat("unloaded", [])["worker"], "unloaded")
@@ -138,7 +138,10 @@ class Inventory(unittest.TestCase):
         self.assertEqual(self.chat("loaded", [])["worker"], "unknown")
         self.assertEqual(self.chat("loading", [])["worker"], "transition")
         self.assertIsNone(status["observe"](status["chat"], lambda _: {}))
-        entry = {"id": "nokeepai/Muse-Glimmer-1.5-30B-Unbound", "status": {"value": "loaded"}}
+        entry = {
+            "id": "HauhauCS/Muse-Glimmer-1.5-30B-Uncensored-HauhauCS-Aggressive",
+            "status": {"value": "loaded"},
+        }
         rows = [
             {"id": name, "status": {"value": "unloaded"}} for name in status["MODELS"]
         ]

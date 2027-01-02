@@ -7,9 +7,9 @@
 let
   strata = import ./strata-package.nix { inherit pkgs; };
   python = lib.getExe strata.python;
-  llama = import ./llama-titan-package.nix {
+  glimmer = import ./strata-package.nix {
     inherit pkgs;
-    version = "b13588";
+    glimmer = true;
   };
   ids = lib.importJSON ../../System/Common/pi-pc-models.json;
   trials = lib.importJSON ./llama-gguf.json;
@@ -152,45 +152,76 @@ let
         file = workerFile true;
       };
     };
-  # Muse uses Vulkan, with the same single-worker router as Qwen.
-  llamaArgs = lib.cli.toCommandLine (name: {
-    option = "--${name}";
-    sep = null;
-    explicitBool = false;
-  });
   museWorker =
     let
-      weight = "${models}/muse/${baseNameOf trials.muse.file}";
-      projector = "${models}/muse/${baseNameOf trials.muse.projector}";
+      model = trials.muse;
+      weight = "${models}/muse/${baseNameOf model.file}";
+      projector = "${models}/muse/${baseNameOf model.projector}";
     in
     {
-      backend = "llama.cpp";
+      server = "${glimmer}/share/strata/serve/server.py";
+      reasoning_effort_levels = [
+        "low"
+        "medium"
+        "high"
+        "xhigh"
+      ];
       required = [
         weight
         projector
       ];
-      args = llamaArgs {
-        model = weight;
-        mmproj = projector;
-        no-mmproj-offload = true;
-        image-max-tokens = 1024;
-        fit = "off";
-        gpu-layers = "all";
-        flash-attn = "on";
-        cache-type-k = "q8_0";
-        cache-type-v = "q8_0";
-        threads = 8;
-        threads-batch = 8;
-        batch-size = 2048;
-        ubatch-size = 1024;
-        cache-ram = 1024;
-        cors-origins = "localhost";
-        temp = "1.0";
-        reasoning-effort = "low";
-        top-p = "0.95";
-        top-k = 64;
-        min-p = 0;
-      };
+      file = pkgs.writeText "pc-strata-muse.json" (
+        builtins.toJSON {
+          exe = "${glimmer}/bin/strata-glimmer";
+          cwd = state;
+          log = "${state}/muse-engine.log";
+          # serve exports the tokenizer and template from this GGUF on first use.
+          tokenizer = "${state}/muse-${model.sha256}/tokenizer";
+          model_name = ids.muse;
+          arch = "muse-glimmer";
+          family = "glimmer";
+          backend = "hip";
+          reasoning_effort = "low";
+          # Use the model card's coding/tool preset unless the client overrides it.
+          sampling = {
+            temperature = 0.7;
+            top_p = 0.95;
+            top_k = 64;
+            min_p = 0;
+          };
+          # Avoid repacking IQ matrices at load only to evict them for vision.
+          env.GLIMMER_IQ_REPACK = "0";
+          # Sampled code + Chinese was faster without DFlash-2 on gfx1101.
+          # Spend part of the saved VRAM on higher-precision global KV instead.
+          drafting = "off";
+          glimmer_mmproj = projector;
+          glimmer_vision_device = "auto";
+          args = [
+            "--model"
+            weight
+            "--ctx"
+            (toString context)
+            "--parallel"
+            "1"
+            "--kv"
+            "q8_0"
+            "--kv-swa"
+            "fp16"
+            "--prefill-chunk"
+            "768"
+            "--elastic"
+            "0"
+            "--suffix"
+            "1"
+            "--slot-cache-mib"
+            "4096"
+            "--mmproj"
+            projector
+            "--vision-mode"
+            "auto"
+          ];
+        }
+      );
     };
   workers = {
     titan = qwenWorker;
@@ -203,7 +234,6 @@ let
       gpu_handoff_gate = import ./gpu-handoff-gate.nix;
       image_job_lock = "/home/keke/.local/share/pc-qwen-image/.chat-block.lock";
       server = "${strata}/share/strata/serve/server.py";
-      llama = "${llama}/bin/llama-server";
       models = lib.mapAttrs' (key: spec: lib.nameValuePair ids.${key} spec) workers;
     }
   );
@@ -266,6 +296,7 @@ in
     {
       assertion =
         builtins.attrNames trials == [ "muse" ]
+        && trials.muse.repo == ids.muse
         && builtins.attrNames workers == builtins.attrNames ids
         && lib.allUnique (lib.attrValues ids);
       message = "PC worker keys and unique Pi model IDs must match";
@@ -282,7 +313,7 @@ in
   ];
 
   systemd.services.pc-strata = {
-    description = "PC LLM router (Strata HIP / llama.cpp Vulkan)";
+    description = "PC LLM router (Strata HIP: Qwen4 and Muse-Glimmer)";
     wantedBy = [ "multi-user.target" ];
     unitConfig.RequiresMountsFor = [
       models

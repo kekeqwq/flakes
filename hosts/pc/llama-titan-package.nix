@@ -3,8 +3,7 @@
   version ? "b13016",
 }:
 let
-  # Preserve the TITAN reference build. Muse uses the token-aware parser
-  # (llama.cpp #35283) with grammar active from the first generated token.
+  # TITAN reference and historical Muse baseline; neither is a live worker.
   hashes = {
     b13016 = "c42d75cbb67985d83ce3e1d93b32894618d782154e6e940acc0dff0f9f079901";
     b13588 = "823eb3a3f38f0c92d9bd6a649573b81e2d2a639ca9e8e4987367a5ffe9d9aa98";

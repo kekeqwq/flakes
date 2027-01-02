@@ -23,11 +23,12 @@ assert.equal(
 );
 const contextWindow = 219000;
 const handoffEstimate = 180000;
+const denseMuse = [muse, "nokeepai/Muse-Glimmer-1.5-30B-Unbound"];
 const managed = [
   "qwen4-titan",
   "unsloth/Qwen4",
   titan,
-  muse,
+  ...denseMuse,
   "AtomicChat/Muse-Glimmer-1.5-30B",
 ];
 assert.deepEqual(
@@ -36,7 +37,11 @@ assert.deepEqual(
 );
 for (const id of managed) {
   const compaction = settings.getCompactionSettings({ provider: "strata", id });
-  assert.equal(compaction.reserveTokens, id === muse ? 49152 : 32768, id);
+  assert.equal(
+    compaction.reserveTokens,
+    denseMuse.includes(id) ? 49152 : 32768,
+    id,
+  );
   assert.equal(compaction.keepRecentTokens, 12288, id);
   assert.equal(
     shouldCompact(
@@ -49,7 +54,7 @@ for (const id of managed) {
   );
   assert.equal(
     shouldCompact(handoffEstimate, contextWindow, compaction),
-    id === muse,
+    denseMuse.includes(id),
     id,
   );
   assert.equal(shouldCompact(200000, contextWindow, compaction), true, id);
