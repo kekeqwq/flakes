@@ -23,14 +23,12 @@ assert.equal(
 );
 const contextWindow = 219000;
 const handoffEstimate = 180000;
-const denseMuse = [muse, "nokeepai/Muse-Glimmer-1.5-30B-Unbound"];
-const managed = [
-  "qwen4-titan",
-  "unsloth/Qwen4",
-  titan,
-  ...denseMuse,
-  "AtomicChat/Muse-Glimmer-1.5-30B",
+const denseMuse = [
+  muse,
+  "HauhauCS/Muse-Glimmer-1.5-30B-Uncensored-HauhauCS-Aggressive",
+  "nokeepai/Muse-Glimmer-1.5-30B-Unbound",
 ];
+const managed = ["qwen4-titan", "unsloth/Qwen4", titan, ...denseMuse];
 assert.deepEqual(
   Object.keys(modelOverrides).sort(),
   managed.map((id) => `strata/${id}`).sort(),

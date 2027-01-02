@@ -13,7 +13,7 @@
     };
     specialisation.pc-gpu-no-fbdev.configuration = {
       system.nixos.tags = [ "gpu-no-fbdev" ];
-      # drm_client_lib.active is built into the pinned kernel. Empty means no
+      # drm_client_lib.active is a built-in kernel parameter. Empty means no
       # kernel DRM client; this is not amdgpu.dc=0 or nomodeset. It can affect
       # the local boot/VT display, so keep it out of the default entry.
       boot.kernelParams = [ "drm_client_lib.active=" ];

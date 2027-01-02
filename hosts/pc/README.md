@@ -1,8 +1,10 @@
 # PC — 两盘 LUKS2 + ZFS 条带
 
-AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P44 Pro 2 TB。继承通用桌面和服务器配置；仅 PC 在 `storage.nix` 固定 Linux **7.3.9**，从指定提交和哈希取内核，由当前 Nixpkgs 构建匹配的 ZFS 等模块；不用 Surface 内核、设备树、固件或 FullIO。新实例 `system.stateVersion = "27.05"`（安装所用锁定发行系列）。
+AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P44 Pro 2 TB。继承通用桌面和服务器配置；仅 PC 在 `storage.nix` 从 `flake.lock` 锁定的 Nixpkgs 中选择根池 ZFS 模块支持的最新常规 Linux 内核，不再单独固定内核版本；不用 Surface 内核、设备树、固件或 FullIO。新实例 `system.stateVersion = "27.05"`（安装所用锁定发行系列）。
 
-7.3.10 下曾三次出现 RX 7800 XT 在 Muse 推理时掉线。回退 7.3.9 后短测一度未复现，但 2027-01-02 在 [Muse Aggressive 实机解题](./STRATA.md#aggressive-双端激活后实测2027-01-02)中再次掉线，AMDGPU 自动恢复失败。**回退内核没有消除故障**，尚不能认定根因。更新 `flake.lock` 不会自动带入内核安全补丁；升级时须显式更新内核来源和版本断言，复核 ZFS、initrd 和 GPU 稳定性。
+7.3.10 下曾三次出现 RX 7800 XT 在 Muse 推理时掉线。回退 7.3.9 后短测一度未复现，但 2027-01-02 在 [Muse Aggressive 实机解题](./STRATA.md#aggressive-双端激活后实测2027-01-02)中再次掉线，AMDGPU 自动恢复失败。换下破损的一拖二供电线，改用两根独立原装线后，同一内核上完成 11 题和 8 次负载测试，约 10 分钟内未再掉卡。短测不能证明唯一根因或长期稳定性。
+
+更新 `flake.lock` 时会重新选择内核。当前 [OpenZFS 2.4.5](https://github.com/openzfs/zfs/releases/tag/zfs-2.4.5) 支持到 Linux 7.3，此锁文件选中 7.3.11；[7.4 兼容声明](https://github.com/openzfs/zfs/pull/20358)已合入上游开发分支，不能代替稳定包的模块支持。不使用实验性兼容开关。升级前复核 ZFS、initrd、GPU 及可回退的启动项。
 
 | 盘                  | 分区                                                                                    |
 | ------------------- | --------------------------------------------------------------------------------------- |
@@ -15,7 +17,7 @@ AMD Ryzen 7 5700X3D、Radeon Navi 32、Intel AX200 / I225-V、两块 Solidigm P4
 
 ## PC 本地推理
 
-Pi 用 `/llm` 在 Unsloth Qwen4 和 HauhauCS Muse Glimmer 1.5 Aggressive 之间手动切换，用 `/llm stop` 卸载。两款模型分别使用 Strata 的 Qwen4 和 Glimmer HIP 引擎，共用一个槽位和同一条尾网入口。参见[部署、迁移与实测](./STRATA.md)、[本地生图](./QWEN-IMAGE.md)和 [Astra 搜索](../../System/Common/PI-WEB-SEARCH.md)。
+Pi 用 `/llm` 在 Unsloth Qwen4 和 AtomicChat Muse Glimmer 1.5 之间手动切换，用 `/llm stop` 卸载。Qwen4 使用 Strata HIP，Muse 使用 llama.cpp b13514 Vulkan，共用一个槽位和同一条尾网入口。参见[部署、迁移与实测](./STRATA.md)、[本地生图](./QWEN-IMAGE.md)和 [Astra 搜索](../../System/Common/PI-WEB-SEARCH.md)。
 
 ## `vpc` — RX 7800 XT 交接（仅 PC）
 

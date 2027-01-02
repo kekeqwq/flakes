@@ -10,15 +10,10 @@ let
       keepRecentTokens = 12288;
     });
 in
-budgets 32768 (
-  [
-    ids.titan
-    "AtomicChat/Muse-Glimmer-1.5-30B"
-  ]
-  ++ lib.importJSON ./pi-pc-legacy.json
-)
+budgets 32768 ([ ids.titan ] ++ lib.importJSON ./pi-pc-legacy.json)
 # Start Muse's dense prefill earlier on a long cross-model handoff.
 // budgets 49152 [
   ids.muse
+  "HauhauCS/Muse-Glimmer-1.5-30B-Uncensored-HauhauCS-Aggressive"
   "nokeepai/Muse-Glimmer-1.5-30B-Unbound"
 ]

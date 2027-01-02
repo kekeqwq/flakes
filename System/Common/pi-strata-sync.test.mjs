@@ -233,17 +233,23 @@ try {
   // without depending on the interactive background timer.
   const reopened = await open({ reuse: pc.agentDir, mode: "print" });
   assert.equal(reopened.session.model.id, muse);
-  // An Unbound session follows the live local worker, never a cloud default.
-  const unbound = "nokeepai/Muse-Glimmer-1.5-30B-Unbound";
-  const migrated = await open({ cloud: true, resume: unbound, mode: "print" });
-  assert.equal(migrated.session.model.provider, provider);
-  assert.equal(migrated.session.model.id, muse);
-  assert.ok(migrated.modelFallbackMessage.includes(unbound));
-  assert.ok(migrated.modelFallbackMessage.includes(muse));
+  // Retired Muse sessions must follow the loaded PC model, not a cloud default.
+  const migrated = [];
+  for (const id of [
+    "HauhauCS/Muse-Glimmer-1.5-30B-Uncensored-HauhauCS-Aggressive",
+    "nokeepai/Muse-Glimmer-1.5-30B-Unbound",
+  ]) {
+    const old = await open({ cloud: true, resume: id, mode: "print" });
+    assert.equal(old.session.model.provider, provider);
+    assert.equal(old.session.model.id, muse);
+    assert.ok(old.modelFallbackMessage.includes(id));
+    assert.ok(old.modelFallbackMessage.includes(muse));
+    migrated.push(old);
+  }
   await Promise.all([pc.input(), mba.input()]);
   assert.equal(pc.session.model.id, muse);
   assert.equal(mba.session.model.id, muse);
-  for (const { session } of [pc, mba, reopened, migrated]) {
+  for (const { session } of [pc, mba, reopened, ...migrated]) {
     assert.equal(session.model.compat.thinkingFormat, "chat-template");
     for (const level of ["low", "medium", "high", "xhigh"]) {
       assert.equal(session.model.thinkingLevelMap[level], level);

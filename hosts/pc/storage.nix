@@ -47,21 +47,18 @@ in
     extraDevices.pcrootb = "/dev/disk/by-partuuid/a14ad84d-4de8-472d-9524-dd76cf45690c";
     fido2.enable = true;
   };
-  # 7.3.10 saw repeated GPU bus loss; tracking the 7.3 series is not enough.
-  # Pin only the kernel. Build ZFS and other modules with the current package set.
+  # Use the newest vanilla kernel supported by the root pool's ZFS module.
   boot.kernelPackages =
     let
-      source = builtins.fetchTree {
-        type = "github";
-        owner = "NixOS";
-        repo = "nixpkgs";
-        rev = "8ac91319e85142e36882c2bd7188850690198c97";
-        narHash = "sha256-VqIbs7P2LNHwp8QxeOs+kiAmpsOM3ybJbWFu1GjTkIw=";
-      };
-      kernel = (import source { system = pkgs.stdenv.hostPlatform.system; }).linuxPackages_7_3.kernel;
+      inherit (config.boot.zfs.package) kernelModuleAttribute;
+      # Nixpkgs keeps throwing aliases for removed branches in vanillaPackages.
+      available = lib.filter (ps: (builtins.tryEval ps).success) (
+        builtins.attrValues pkgs.linuxKernel.vanillaPackages
+      );
+      newestFirst = lib.sort (a: b: lib.versionOlder b.kernel.version a.kernel.version) available;
+      supported = ps: !ps.${kernelModuleAttribute}.meta.broken;
     in
-    assert kernel.version == "7.3.9";
-    pkgs.linuxPackagesFor kernel;
+    lib.findFirst supported (throw "PC: no ZFS-compatible kernel in Nixpkgs") newestFirst;
   boot.supportedFilesystems = [ "zfs" ];
   boot.zfs = {
     devNodes = "/dev/mapper";

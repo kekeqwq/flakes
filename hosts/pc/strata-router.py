@@ -1,4 +1,4 @@
-"""One on-demand Strata HIP worker for Pi and the image client.
+"""One on-demand worker (Strata HIP or llama.cpp Vulkan) for Pi and the image client.
 Only the router controls model selection. No runtime discovery or downloads.
 """
 import argparse
@@ -176,13 +176,13 @@ class Router:
         with self.lock:
             self.reap()
             return {'object': 'list', 'data': [
-                {'id': model, 'object': 'model', 'owned_by': 'strata', 'source': 'preset',
+                {'id': model, 'object': 'model', 'owned_by': spec.get('backend', 'strata'), 'source': 'preset',
                  'can_remove': False, 'context_length': self.config['context'],
                  'meta': {'n_ctx': self.config['context']},
                  'architecture': {'input_modalities': ['text', 'image'], 'output_modalities': ['text']},
                  'status': {'value': self.status if self.model == model else 'unloaded',
                             **self.failures.get(model, {})}}
-                for model in self.config['models']]}
+                for model, spec in self.config['models'].items()]}
 
     def reap(self):
         if self.child is not None and self.child.poll() is not None:
@@ -257,8 +257,13 @@ class Router:
             if not all(Path(p).is_file() for p in spec['required']):
                 raise Rejected(503, 'model, vision projector or runtime files missing')
             listen = ['--host', '127.0.0.1', '--port', str(self.config['worker_port']), '--offline']
-            cmd = [self.config['python'], spec.get('server', self.config['server']), '--engine', 'strata',
-                   '--config', strata_worker_file(spec), *listen, '--no-api-key', '--strict-model']
+            if spec.get('backend') == 'llama.cpp':
+                cmd = [self.config['llama'], *listen, '--no-ui', '--slots', '--jinja', '-np', '1',
+                       '--alias', name, '-c', str(self.config['context']), '--no-context-shift',
+                       '--log-disable', *spec['args']]
+            else:
+                cmd = [self.config['python'], self.config['server'], '--engine', 'strata',
+                       '--config', strata_worker_file(spec), *listen, '--no-api-key', '--strict-model']
             self.child = subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL)
             self.model, self.status = name, 'loading'
             self.failures.pop(name, None)
@@ -305,19 +310,16 @@ class Router:
                 if not any(x['id'] == name for x in self.worker_json('/v1/models')['data']):
                     raise ValueError('unexpected worker model')
                 template = {}
-                levels = self.model_config(name).get('reasoning_effort_levels')
-                if levels:
-                    # Glimmer reports ATEM/tool capabilities but not the effort levels Pi
-                    # needs. Only advertise them after validating its actual GGUF template.
+                if self.model_config(name).get('backend') == 'llama.cpp':
+                    # Native llama.cpp reports the template's supported effort levels.
                     props = self.worker_json('/props')
                     caps = props['chat_template_caps']
-                    if (props['model_alias'] != name or props['modalities']['vision'] is not True or
-                            props['total_slots'] != 1 or props['default_generation_settings']['n_ctx'] < self.config['context'] or
-                            'reasoning_effort' not in props['chat_template'] or
+                    if (props['modalities']['vision'] is not True or props['total_slots'] != 1 or
+                            props['default_generation_settings']['n_ctx'] < self.config['context'] or
+                            not props['chat_template'] or not caps['reasoning_effort_levels'] or
                             caps['supports_tools'] is not True or caps['supports_tool_calls'] is not True):
                         raise ValueError('unexpected worker capabilities')
-                    template = {'chat_template': props['chat_template'],
-                                'chat_template_caps': {**caps, 'reasoning_effort_levels': levels}}
+                    template = {k: props[k] for k in ('chat_template', 'chat_template_caps')}
             except (OSError, HTTPException, ValueError, KeyError, TypeError):
                 time.sleep(.35)
                 continue
@@ -397,7 +399,9 @@ class Handler(BaseHTTPRequestHandler):
             elif uri.path == '/health':
                 with r.lock:
                     r.reap()
-                    engine = 'strata-hip' if r.model is not None else None
+                    spec = r.config['models'].get(r.model)
+                    engine = None if spec is None else (
+                        'llama.cpp-vulkan' if spec.get('backend') == 'llama.cpp' else 'strata-hip')
                     self.json(200, {'status': 'ok', 'engine': engine, 'model': r.model,
                                     'gpu_handoff_blocked': r.handoff_blocked()})
             elif uri.path == '/props':
